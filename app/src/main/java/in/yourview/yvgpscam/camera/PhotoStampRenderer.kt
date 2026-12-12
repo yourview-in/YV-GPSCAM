@@ -142,15 +142,24 @@ class PhotoStampRenderer(private val context: Context) {
 
         val accentInt = config.accentColor.argbInt
         val isLight = config.template == StampTemplate.CLASSIC_WHITE ||
-            config.layoutTemplate == StampLayoutTemplate.CLASSIC
+            config.layoutTemplate == StampLayoutTemplate.CLASSIC ||
+            config.layoutTemplate == StampLayoutTemplate.POSTCARD_TRAVEL
         val alphaInt = (config.stampOpacity.coerceIn(0.35f, 1.0f) * 255f).roundToInt().coerceIn(110, 255)
         val foregroundAlphaInt = (config.stampOpacity.coerceIn(0.35f, 1.0f).coerceAtLeast(0.65f) * 255f)
             .roundToInt().coerceIn(140, 255)
         val logoAlphaInt = (config.logoOpacity.coerceIn(0.25f, 1.0f) * 255f).roundToInt().coerceIn(64, 255)
 
         val cardBgColor = when {
+            config.layoutTemplate == StampLayoutTemplate.POSTCARD_TRAVEL -> Color.argb(alphaInt, 250, 246, 238)
             isLight -> Color.argb(alphaInt, 246, 249, 251)
-            config.template == StampTemplate.MINIMAL_BAR -> Color.argb((alphaInt * 0.85f).roundToInt().coerceAtLeast(100), 9, 13, 17)
+            config.layoutTemplate == StampLayoutTemplate.CONSTRUCTION_LOG -> Color.argb((alphaInt * 0.92f).roundToInt().coerceAtLeast(120), 16, 19, 24)
+            config.layoutTemplate == StampLayoutTemplate.FIELD_GRID -> Color.argb((alphaInt * 0.90f).roundToInt().coerceAtLeast(115), 10, 18, 25)
+            config.layoutTemplate == StampLayoutTemplate.WEATHER_STATION -> Color.argb((alphaInt * 0.90f).roundToInt().coerceAtLeast(115), 12, 24, 38)
+            config.layoutTemplate == StampLayoutTemplate.SPLIT_GLASS || config.template == StampTemplate.GLASS_FROST ->
+                Color.argb((alphaInt * 0.80f).roundToInt().coerceAtLeast(100), 20, 35, 48)
+            config.layoutTemplate == StampLayoutTemplate.MINIMAL_BANNER || config.template == StampTemplate.MINIMAL_BAR ->
+                Color.argb((alphaInt * 0.82f).roundToInt().coerceAtLeast(100), 7, 11, 15)
+            config.template == StampTemplate.GOLD_PRESTIGE -> Color.argb((alphaInt * 0.92f).roundToInt().coerceAtLeast(120), 11, 13, 17)
             config.template == StampTemplate.CORNER_BADGE -> Color.argb(alphaInt, 13, 20, 26)
             else -> Color.argb((alphaInt * 0.86f).roundToInt().coerceAtLeast(110), 11, 14, 18)
         }
@@ -165,13 +174,14 @@ class PhotoStampRenderer(private val context: Context) {
             Color.argb(foregroundAlphaInt, 208, 220, 229)
         }
 
-        val maxCardWidth = when (config.template) {
-            StampTemplate.CORNER_BADGE -> (frameWidth - outerMargin * 2f) * 0.78f
-            StampTemplate.MINIMAL_BAR -> frameWidth - outerMargin * 2f
+        val maxCardWidth = when {
+            config.template == StampTemplate.CORNER_BADGE -> (frameWidth - outerMargin * 2f) * 0.78f
+            config.template == StampTemplate.MINIMAL_BAR || config.layoutTemplate == StampLayoutTemplate.MINIMAL_BANNER ->
+                frameWidth - outerMargin * 2f
             else -> min(frameWidth - outerMargin * 2f, shortEdge * 0.98f * config.stampSize.scaleFactor.coerceAtMost(1.04f))
         }
 
-        val cardPadding = 20f * baseScale
+        val cardPadding = if (config.layoutTemplate == StampLayoutTemplate.MINIMAL_BANNER) 14f * baseScale else 20f * baseScale
         val cornerRadius = 22f * baseScale
 
         val useQrPanel = config.layoutTemplate == StampLayoutTemplate.SCAN_LOCATION
@@ -184,6 +194,7 @@ class PhotoStampRenderer(private val context: Context) {
 
         val activeMiniMap = when {
             useQrPanel -> null
+            config.layoutTemplate == StampLayoutTemplate.MINIMAL_BANNER -> null
             config.showMiniMap && config.template != StampTemplate.MINIMAL_BAR -> miniMapBitmap
             else -> null
         }
@@ -253,6 +264,47 @@ class PhotoStampRenderer(private val context: Context) {
                     text = "Facing ${telemetry.compassCardinal} (${telemetry.compassAzimuth.roundToInt()}°)",
                     size = headlineFontSize * 0.94f,
                     color = Color.rgb(245, 197, 24),
+                    typeface = typefaceBold
+                )
+            )
+        } else if (config.layoutTemplate == StampLayoutTemplate.FIELD_GRID) {
+            val gridTag = if (config.showNumbering) "[FIELD SURVEY GRID]  #${config.photoSequenceNumber}" else "[FIELD SURVEY GRID]"
+            textLines.add(
+                StampTextLine(
+                    text = gridTag,
+                    size = bodyFontSize,
+                    color = Color.rgb(16, 224, 154),
+                    typeface = typefaceBold
+                )
+            )
+        } else if (config.layoutTemplate == StampLayoutTemplate.CONSTRUCTION_LOG) {
+            val logTag = if (config.showNumbering) "[SITE INSPECTION LOG #${config.photoSequenceNumber}]" else "[SITE INSPECTION LOG]"
+            textLines.add(
+                StampTextLine(
+                    text = logTag,
+                    size = bodyFontSize,
+                    color = Color.rgb(255, 176, 32),
+                    typeface = typefaceBold
+                )
+            )
+        } else if (config.layoutTemplate == StampLayoutTemplate.WEATHER_STATION) {
+            val tempStr = telemetry.weatherTempCelsius?.let { "${it.roundToInt()}°C" } ?: "--°C"
+            val altStr = telemetry.altitudeMeters?.let { "${it.roundToInt()}m ASL" } ?: "--m"
+            textLines.add(
+                StampTextLine(
+                    text = "CLIMATE $tempStr  •  $altStr",
+                    size = bodyFontSize * 1.05f,
+                    color = Color.rgb(56, 189, 248),
+                    typeface = typefaceBold
+                )
+            )
+        } else if (config.layoutTemplate == StampLayoutTemplate.POSTCARD_TRAVEL) {
+            val travelDate = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(capturedAtMillis))
+            textLines.add(
+                StampTextLine(
+                    text = "FIELD POSTCARD • $travelDate",
+                    size = bodyFontSize,
+                    color = Color.rgb(154, 103, 0),
                     typeface = typefaceBold
                 )
             )
@@ -478,9 +530,18 @@ class PhotoStampRenderer(private val context: Context) {
         canvas.drawRoundRect(cardRect, layout.cornerRadius, layout.cornerRadius, bgPaint)
 
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (layout.isLight) Color.argb(80, 14, 23, 28) else Color.argb(46, 255, 255, 255)
+            color = when {
+                config.layoutTemplate == StampLayoutTemplate.CONSTRUCTION_LOG -> Color.argb(190, 255, 176, 32)
+                config.layoutTemplate == StampLayoutTemplate.POSTCARD_TRAVEL -> Color.argb(210, 212, 160, 52)
+                config.layoutTemplate == StampLayoutTemplate.FIELD_GRID -> Color.argb(145, 16, 224, 154)
+                config.layoutTemplate == StampLayoutTemplate.WEATHER_STATION || config.template == StampTemplate.GLASS_FROST ->
+                    Color.argb(145, 56, 189, 248)
+                config.template == StampTemplate.GOLD_PRESTIGE -> Color.argb(185, 245, 197, 24)
+                layout.isLight -> Color.argb(80, 14, 23, 28)
+                else -> Color.argb(46, 255, 255, 255)
+            }
             style = Paint.Style.STROKE
-            strokeWidth = (1.6f * baseScale).coerceAtLeast(1f)
+            strokeWidth = (1.8f * baseScale).coerceAtLeast(1f)
         }
         canvas.drawRoundRect(cardRect, layout.cornerRadius, layout.cornerRadius, strokePaint)
 

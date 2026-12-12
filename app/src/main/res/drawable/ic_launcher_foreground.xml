@@ -1,8 +1,92 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="56dp"
-        android:height="56dp"
-        android:drawable="@drawable/ic_launcher_artwork"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Precision outer camera aperture ring (safe zone 21..87) -->
+    <path
+        android:pathData="M54,26.5 A27.5,27.5 0 1,1 53.99,26.5 Z"
+        android:strokeWidth="2.0"
+        android:fillColor="@android:color/transparent">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="26.5"
+                android:startY="26.5"
+                android:endX="81.5"
+                android:endY="81.5"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#D9A434" />
+                <item android:offset="0.5" android:color="#F7CF6B" />
+                <item android:offset="1.0" android:color="#C78A26" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Inner lens reticle ring -->
+    <path
+        android:pathData="M54,35.5 A18.5,18.5 0 1,1 53.99,35.5 Z"
+        android:strokeWidth="1.6"
+        android:strokeColor="#E8BD54"
+        android:fillColor="@android:color/transparent" />
+
+    <!-- Six geometric aperture blades -->
+    <path
+        android:pathData="M72.5,54.0L75.67,70.93 M63.25,70.02L50.17,81.23 M44.75,70.02L28.50,64.30 M35.5,54.0L32.33,37.07 M44.75,37.98L57.83,26.77 M63.25,37.98L79.50,43.70"
+        android:strokeWidth="1.35"
+        android:strokeLineCap="round"
+        android:strokeColor="#D9A434"
+        android:fillColor="@android:color/transparent" />
+
+    <!-- Emerald N / E / S / W cardinal compass accents -->
+    <path
+        android:pathData="M54,24.5L54,21 M54,83.5L54,87 M24.5,54L21,54 M83.5,54L87,54"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeColor="#10E09A"
+        android:fillColor="@android:color/transparent" />
+
+    <!-- Secondary gold degree compass ticks -->
+    <path
+        android:pathData="M79.29,68.60L81.37,69.80 M68.60,79.29L69.80,81.37 M39.40,79.29L38.20,81.37 M28.71,68.60L26.63,69.80 M28.71,39.40L26.63,38.20 M39.40,28.71L38.20,26.63 M68.60,28.71L69.80,26.63 M79.29,39.40L81.37,38.20"
+        android:strokeWidth="1.3"
+        android:strokeLineCap="round"
+        android:strokeColor="#D49B35"
+        android:fillColor="@android:color/transparent" />
+
+    <!-- Bespoke geometric 'Y' watermark -->
+    <path
+        android:pathData="M40.5,42L45.2,42L49.0,49.8L52.8,42L57.5,42L51.1,54.2L51.1,66.0L46.9,66.0L46.9,54.2Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="40.5"
+                android:startY="42"
+                android:endX="57.5"
+                android:endY="66"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#C78A26" />
+                <item android:offset="0.5" android:color="#F7CF6B" />
+                <item android:offset="1.0" android:color="#E09E34" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Interlocking geometric 'V' watermark -->
+    <path
+        android:pathData="M52.5,52.2L55.4,47.0L58.4,57.5L63.5,42L68.2,42L60.3,66.0L56.1,66.0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="52.5"
+                android:startY="42"
+                android:endX="68.2"
+                android:endY="66"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#D4962A" />
+                <item android:offset="0.5" android:color="#FAD779" />
+                <item android:offset="1.0" android:color="#DF8E2B" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

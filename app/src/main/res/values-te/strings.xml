@@ -47,7 +47,9 @@
     <string name="settings_back">వెనుకకు</string>
     <string name="settings_section_general">సాధారణ</string>
     <string name="settings_language">భాష</string>
-    <string name="settings_app_theme">యాప్ థీమ్</string>
+    <string name="settings_dark_mode_toggle">డార్క్ మోడ్</string>
+    <string name="settings_dark_mode_sub">డార్క్ మరియు లైట్ థీమ్ మధ్య తక్షణమే మారండి</string>
+    <string name="settings_app_theme">యాప్ థీమ్ మోడ్</string>
     <string name="settings_section_camera">కెమెరా</string>
     <string name="settings_photo_quality">ఫోటో నాణ్యత</string>
     <string name="settings_video_quality">వీడియో నాణ్యత</string>
@@ -86,6 +88,12 @@
     <string name="settings_auto_open_update_sub">అప్‌డేట్ పూర్తయిన తర్వాత YVGPSCAM ను ఆటోమేటిక్‌గా తెరవండి</string>
     <string name="settings_update_feed_url">అప్‌డేట్ రిలీజ్ ఫీడ్ URL</string>
     <string name="settings_check_updates">అప్‌డేట్‌ల కోసం తనిఖీ చేయండి</string>
+    <string name="settings_help_faq">సహాయం &amp; వినియోగదారు గైడ్</string>
+    <string name="settings_help_faq_sub">ఫీచర్ గైడ్, చిట్కాలు &amp; మద్దతు (yourview.in)</string>
+    <string name="settings_privacy_policy">గోప్యతా విధానం</string>
+    <string name="settings_privacy_policy_sub">అనుమతులు, లొకేషన్, స్థానిక ఫైల్స్ &amp; డ్రైవ్ బ్యాకప్</string>
+    <string name="settings_terms_of_service">సేవా నిబంధనలు</string>
+    <string name="settings_terms_of_service_sub">వినియోగ నిబంధనలు, GPS ఖచ్చితత్వం &amp; హక్కులు</string>
     <string name="settings_about_app">YVGPSCAM గురించి</string>
     <string name="settings_maps_sdk_status">మ్యాప్ ఇంజిన్ స్థితి</string>
     <string name="settings_maps_sdk_active">సక్రియం — YVGPSCAM ఇంటరాక్టివ్ మ్యాప్ ఇంజిన్ ప్రారంభించబడింది</string>

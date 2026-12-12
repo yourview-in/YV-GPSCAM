@@ -73,8 +73,6 @@ import `in`.yourview.yvgpscam.map.InAppMapMath
 import `in`.yourview.yvgpscam.map.MapPinMarker
 import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
-import `in`.yourview.yvgpscam.ui.theme.ObsidianBg
-import `in`.yourview.yvgpscam.ui.theme.ObsidianBorder
 import `in`.yourview.yvgpscam.ui.theme.ShutterGold
 import `in`.yourview.yvgpscam.ui.theme.TelemetryEmerald
 import `in`.yourview.yvgpscam.ui.viewmodel.CameraViewModel
@@ -311,13 +309,14 @@ fun ImageOnMapScreen(
             // Top-start Fit All pill when geotagged captures exist
             if (geotaggedPhotos.isNotEmpty()) {
                 Surface(
-                    color = ObsidianBg.copy(alpha = 0.88f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                     shape = CircleShape,
+                    shadowElevation = 4.dp,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(start = 12.dp, top = 46.dp)
                         .clip(CircleShape)
-                        .border(1.dp, TelemetryEmerald.copy(alpha = 0.55f), CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), CircleShape)
                         .clickable {
                             val allLats = geotaggedPhotos.mapNotNull { it.latitude } + userCurrentCoords.first
                             val allLons = geotaggedPhotos.mapNotNull { it.longitude } + userCurrentCoords.second
@@ -343,7 +342,7 @@ fun ImageOnMapScreen(
                         Icon(
                             imageVector = Icons.Rounded.FitScreen,
                             contentDescription = "Fit all photo pins and current location",
-                            tint = TelemetryEmerald,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
@@ -523,7 +522,7 @@ private fun SelectedMapPhotoCard(
                     modifier = Modifier
                         .size(58.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, ObsidianBorder, RoundedCornerShape(10.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
                         .clickable(onClick = onInspect)
                 )
                 Column(modifier = Modifier.weight(1f)) {
@@ -616,7 +615,7 @@ private fun SelectedMapPhotoCard(
                     onClick = onInspect,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ShutterGold,
-                        contentColor = ObsidianBg
+                        contentColor = Color(0xFF141619)
                     ),
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     modifier = Modifier

@@ -46,6 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -127,19 +129,36 @@ fun TemplatePickerScreen(
                     tint = MaterialTheme.colorScheme.onBackground
                 )
             }
-            Text(
-                text = "Templates",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center,
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = "Templates (${StampLayoutTemplate.entries.size})",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center
+                )
+            }
+            IconButton(
+                onClick = onCustomizeAdvance,
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 48.dp)
-            )
+                    .size(48.dp)
+                    .testTag("template_picker_studio_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Tune,
+                    contentDescription = "Customize stamp style & fields",
+                    tint = MaterialTheme.colorScheme.onBackground
+                )
+            }
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        val isLightTheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
+        val selectedGoldText = if (isLightTheme) Color(0xFF9A6700) else ShutterGold
 
         LazyColumn(
             modifier = Modifier.weight(1f),
@@ -169,7 +188,7 @@ fun TemplatePickerScreen(
                                 text = layout.displayName,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isSelected) ShutterGold else MaterialTheme.colorScheme.onBackground
+                                color = if (isSelected) selectedGoldText else MaterialTheme.colorScheme.onBackground
                             )
                             Text(
                                 text = layout.subtitle,

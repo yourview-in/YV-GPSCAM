@@ -47,7 +47,9 @@
     <string name="settings_back">Back</string>
     <string name="settings_section_general">General</string>
     <string name="settings_language">Language</string>
-    <string name="settings_app_theme">App Theme</string>
+    <string name="settings_dark_mode_toggle">Dark Mode</string>
+    <string name="settings_dark_mode_sub">Switch instantly between dark and light theme</string>
+    <string name="settings_app_theme">App Theme Mode</string>
     <string name="settings_section_camera">Camera</string>
     <string name="settings_photo_quality">Photo Quality</string>
     <string name="settings_video_quality">Video Quality</string>
@@ -86,6 +88,12 @@
     <string name="settings_auto_open_update_sub">Automatically launch YVGPSCAM when update installation completes</string>
     <string name="settings_update_feed_url">Update Release Feed URL</string>
     <string name="settings_check_updates">Check for Updates</string>
+    <string name="settings_help_faq">Help &amp; User Guide</string>
+    <string name="settings_help_faq_sub">Feature guide, tips &amp; direct support (yourview.in)</string>
+    <string name="settings_privacy_policy">Privacy Policy</string>
+    <string name="settings_privacy_policy_sub">Permissions, location, local files &amp; optional Drive sync</string>
+    <string name="settings_terms_of_service">Terms of Service</string>
+    <string name="settings_terms_of_service_sub">Usage terms, sensor accuracy notice &amp; content rights</string>
     <string name="settings_about_app">About YVGPSCAM</string>
     <string name="settings_maps_sdk_status">Map Engine Status</string>
     <string name="settings_maps_sdk_active">Active — YVGPSCAM high-resolution map engine enabled</string>
@@ -104,4 +112,12 @@
     <string name="camera_status_offline_mode">Offline Mode</string>
     <string name="camera_status_sync_pending">Sync Pending</string>
     <string name="camera_status_online_synced">Online Synced</string>
+
+    <string name="welcome_title">YVGPSCAM</string>
+    <string name="welcome_subtitle">Precision GPS Camera by YourView</string>
+    <string name="welcome_loading_engine">Initializing camera &amp; YV watermark engine...</string>
+    <string name="welcome_loading_telemetry">Calibrating GPS, compass &amp; stamp templates...</string>
+    <string name="welcome_loading_ready">Ready for capture</string>
+    <string name="welcome_continue_button">Enter Camera</string>
+    <string name="welcome_brand_footer">YourView • yourview.in</string>
 </resources>

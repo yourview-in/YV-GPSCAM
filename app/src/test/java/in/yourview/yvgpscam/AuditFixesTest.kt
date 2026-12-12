@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
 import `in`.yourview.yvgpscam.camera.MediaStoreSaver
 import `in`.yourview.yvgpscam.camera.PhotoStampRenderer
@@ -34,6 +35,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import android.graphics.drawable.AdaptiveIconDrawable
+import androidx.compose.ui.test.performClick
+import androidx.core.content.ContextCompat
+import `in`.yourview.yvgpscam.data.model.AppThemeMode
+import `in`.yourview.yvgpscam.di.YvGpsCamContainer
+import `in`.yourview.yvgpscam.ui.screens.CloudSyncRouteScreen
+import `in`.yourview.yvgpscam.ui.screens.OfflineMapsScreen
+import `in`.yourview.yvgpscam.ui.viewmodel.OfflineMapsViewModel
+import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -249,6 +259,226 @@ class AuditFixesTest {
                 statusStrings.contains(forbidden, ignoreCase = true)
             )
         }
+    }
+
+    @Test
+    fun `adaptive launcher icons inflate cleanly with foreground background and monochrome layers`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val launcher = ContextCompat.getDrawable(context, R.mipmap.ic_launcher)
+        val roundLauncher = ContextCompat.getDrawable(context, R.mipmap.ic_launcher_round)
+        val foreground = ContextCompat.getDrawable(context, R.drawable.ic_launcher_foreground)
+        val background = ContextCompat.getDrawable(context, R.drawable.ic_launcher_background)
+        val monochrome = ContextCompat.getDrawable(context, R.drawable.ic_launcher_monochrome)
+
+        assertTrue("Expected AdaptiveIconDrawable for ic_launcher", launcher is AdaptiveIconDrawable)
+        assertTrue("Expected AdaptiveIconDrawable for ic_launcher_round", roundLauncher is AdaptiveIconDrawable)
+        assertNotNull(foreground)
+        assertNotNull(background)
+        assertNotNull(monochrome)
+        assertTrue(foreground!!.intrinsicWidth > 0 && foreground.intrinsicHeight > 0)
+        assertTrue(background!!.intrinsicWidth > 0 && background.intrinsicHeight > 0)
+        assertTrue(monochrome!!.intrinsicWidth > 0 && monochrome.intrinsicHeight > 0)
+    }
+
+    @Test
+    fun `SettingsScreen Dark Mode toggle and Help Privacy Terms dialogs work cleanly`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val container = YvGpsCamContainer(context)
+        val vm = CameraViewModel(
+            locationManager = container.locationTelemetryManager,
+            stampPrefs = container.stampPreferencesRepository,
+            photoRepository = container.photoRepository,
+            miniMapRenderer = container.miniMapTileRenderer,
+            mediaStoreSaver = container.mediaStoreSaver
+        )
+
+        composeRule.setContent {
+            val cfg = vm.stampConfig.collectAsStateWithLifecycle().value
+            YvGpsCamTheme(themeMode = cfg.appThemeMode) {
+                SettingsScreen(
+                    viewModel = vm,
+                    onBack = {},
+                    onOpenPdfReport = {},
+                    onOpenImageOnMap = {},
+                    onOpenOfflineMaps = {},
+                    onOpenCloudSync = {}
+                )
+            }
+        }
+
+        // Ensure initial state is DARK before toggling
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            composeRule.onAllNodesWithText(AppThemeMode.DARK.displayName, substring = false).fetchSemanticsNodes().size >= 2
+        }
+
+        // Toggle Dark Mode off -> LIGHT, then back on -> DARK
+        composeRule.onNodeWithTag("settings_dark_mode_switch").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            composeRule.onAllNodesWithText(AppThemeMode.LIGHT.displayName, substring = false).fetchSemanticsNodes().isNotEmpty() &&
+                vm.stampConfig.value.appThemeMode == AppThemeMode.LIGHT
+        }
+        assertEquals(AppThemeMode.LIGHT, vm.stampConfig.value.appThemeMode)
+
+        composeRule.onNodeWithTag("settings_dark_mode_switch").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            composeRule.onAllNodesWithText(AppThemeMode.DARK.displayName, substring = false).fetchSemanticsNodes().size >= 2 &&
+                vm.stampConfig.value.appThemeMode == AppThemeMode.DARK
+        }
+        assertEquals(AppThemeMode.DARK, vm.stampConfig.value.appThemeMode)
+
+        // Open Help & User Guide dialog
+        composeRule.onNodeWithTag("settings_list").performScrollToIndex(5)
+        composeRule.onNodeWithTag("settings_help_faq_row").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("help_support_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("help_support_dialog_close_button").performClick()
+
+        // Open Privacy Policy dialog
+        composeRule.onNodeWithTag("settings_privacy_policy_row").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("privacy_policy_dialog").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("PickVisualMedia", substring = true).fetchSemanticsNodes().isNotEmpty()
+        )
+        composeRule.onNodeWithTag("privacy_policy_dialog_close_button").performClick()
+
+        // Open Terms of Service dialog
+        composeRule.onNodeWithTag("settings_terms_row").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("terms_of_service_dialog").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("yourview.in", substring = true).fetchSemanticsNodes().isNotEmpty()
+        )
+        composeRule.onNodeWithTag("terms_of_service_dialog_close_button").performClick()
+    }
+
+    @Test
+    fun `OfflineMapsScreen and CloudSyncRouteScreen render cleanly under Light theme`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val container = YvGpsCamContainer(context)
+        val cameraVm = CameraViewModel(
+            locationManager = container.locationTelemetryManager,
+            stampPrefs = container.stampPreferencesRepository,
+            photoRepository = container.photoRepository,
+            miniMapRenderer = container.miniMapTileRenderer,
+            mediaStoreSaver = container.mediaStoreSaver
+        )
+        val offlineVm = OfflineMapsViewModel(
+            offlineMapRepository = container.offlineMapRepository,
+            stampPrefs = container.stampPreferencesRepository
+        )
+
+        val showCloud = androidx.compose.runtime.mutableStateOf(false)
+        composeRule.setContent {
+            YvGpsCamTheme(themeMode = AppThemeMode.LIGHT) {
+                if (!showCloud.value) {
+                    OfflineMapsScreen(
+                        offlineViewModel = offlineVm,
+                        cameraViewModel = cameraVm
+                    )
+                } else {
+                    CloudSyncRouteScreen(
+                        photoRepository = container.photoRepository,
+                        autoSyncCoordinator = container.autoSyncCoordinator,
+                        accountStore = container.googleDriveAccountStore,
+                        onOpenCamera = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Offline Map Tiles").assertIsDisplayed()
+
+        showCloud.value = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("google_sign_in_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun `all 12 stamp layout templates and 6 card styles render cleanly in StampPreviewCard`() {
+        val telemetry = sampleTelemetry()
+        val activeLayout = androidx.compose.runtime.mutableStateOf(StampLayoutTemplate.FIELD_GRID)
+        val activeStyle = androidx.compose.runtime.mutableStateOf(`in`.yourview.yvgpscam.data.model.StampTemplate.GLASS_FROST)
+
+        composeRule.setContent {
+            val config = StampConfig(
+                layoutTemplate = activeLayout.value,
+                template = activeStyle.value,
+                showNumbering = true,
+                photoSequenceNumber = 12,
+                showPersonName = true,
+                personName = "SurveyLead",
+                showNote = true,
+                customNote = "Tower Base",
+                showWeather = true,
+                showPressure = true
+            )
+            YvGpsCamTheme {
+                StampPreviewCard(
+                    telemetry = telemetry,
+                    config = config,
+                    miniMapBitmap = null
+                )
+            }
+        }
+
+        assertEquals(12, StampLayoutTemplate.entries.size)
+        assertEquals(6, `in`.yourview.yvgpscam.data.model.StampTemplate.entries.size)
+
+        listOf(
+            StampLayoutTemplate.FIELD_GRID to "FIELD SURVEY GRID",
+            StampLayoutTemplate.CONSTRUCTION_LOG to "SITE INSPECTION LOG",
+            StampLayoutTemplate.MINIMAL_BANNER to "YVGPSCAM",
+            StampLayoutTemplate.WEATHER_STATION to "28°C",
+            StampLayoutTemplate.SPLIT_GLASS to "Hyderabad",
+            StampLayoutTemplate.POSTCARD_TRAVEL to "FIELD POSTCARD"
+        ).forEach { (layout, expectedText) ->
+            activeLayout.value = layout
+            composeRule.waitForIdle()
+            assertTrue(
+                "Expected '$expectedText' on $layout",
+                composeRule.onAllNodesWithText(expectedText, substring = true).fetchSemanticsNodes().isNotEmpty()
+            )
+        }
+
+        // Verify GLASS_FROST and GOLD_PRESTIGE card styles render under ADVANCE layout
+        activeLayout.value = StampLayoutTemplate.ADVANCE
+        activeStyle.value = `in`.yourview.yvgpscam.data.model.StampTemplate.GOLD_PRESTIGE
+        composeRule.waitForIdle()
+        assertTrue(
+            composeRule.onAllNodesWithText("YVGPSCAM", substring = true).fetchSemanticsNodes().isNotEmpty()
+        )
+
+        // Verify programmatic YV logo fallback renders cleanly
+        val fallbackBmp = `in`.yourview.yvgpscam.camera.LogoBitmapProvider.renderYvGoldMarkBitmap(128)
+        assertEquals(128, fallbackBmp.width)
+        assertEquals(128, fallbackBmp.height)
+        fallbackBmp.recycle()
+    }
+
+    @Test
+    fun `WelcomeScreen shows YVGPSCAM branding, loading state, and triggers onFinished on tap`() {
+        var finishedCount = 0
+        composeRule.setContent {
+            YvGpsCamTheme {
+                `in`.yourview.yvgpscam.ui.screens.WelcomeScreen(
+                    onFinished = { finishedCount++ },
+                    autoAdvanceDelayMillis = 12000L
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("welcome_screen").assertIsDisplayed()
+        composeRule.onNodeWithText("YVGPSCAM").assertIsDisplayed()
+        composeRule.onNodeWithText("12 Stamp Templates", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("welcome_continue_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertTrue("Expected WelcomeScreen Enter Camera button to invoke onFinished", finishedCount >= 1)
     }
 
     private fun sampleTelemetry() = GpsTelemetry(

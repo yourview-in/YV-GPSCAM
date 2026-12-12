@@ -47,7 +47,9 @@
     <string name="settings_back">Atrás</string>
     <string name="settings_section_general">General</string>
     <string name="settings_language">Idioma</string>
-    <string name="settings_app_theme">Tema de la app</string>
+    <string name="settings_dark_mode_toggle">Modo oscuro</string>
+    <string name="settings_dark_mode_sub">Cambiar al instante entre tema oscuro y claro</string>
+    <string name="settings_app_theme">Modo de tema</string>
     <string name="settings_section_camera">Cámara</string>
     <string name="settings_photo_quality">Calidad de foto</string>
     <string name="settings_video_quality">Calidad de vídeo</string>
@@ -86,6 +88,12 @@
     <string name="settings_auto_open_update_sub">Iniciar YVGPSCAM automáticamente tras instalar la actualización</string>
     <string name="settings_update_feed_url">URL del feed de actualizaciones</string>
     <string name="settings_check_updates">Buscar actualizaciones</string>
+    <string name="settings_help_faq">Ayuda y guía de usuario</string>
+    <string name="settings_help_faq_sub">Guía de funciones, consejos y soporte (yourview.in)</string>
+    <string name="settings_privacy_policy">Política de privacidad</string>
+    <string name="settings_privacy_policy_sub">Permisos, ubicación, archivos locales y copia en Drive</string>
+    <string name="settings_terms_of_service">Términos de servicio</string>
+    <string name="settings_terms_of_service_sub">Condiciones de uso, precisión GPS y derechos</string>
     <string name="settings_about_app">Acerca de YVGPSCAM</string>
     <string name="settings_maps_sdk_status">Estado del motor de mapas</string>
     <string name="settings_maps_sdk_active">Activo — Motor de mapas interactivo YVGPSCAM habilitado</string>

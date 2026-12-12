@@ -152,6 +152,58 @@ fun StampPreviewCard(
             onMiniMapClick = onMiniMapClick,
             onClick = onClick
         )
+        StampLayoutTemplate.FIELD_GRID -> FieldGridStampCard(
+            telemetry = telemetry,
+            config = config,
+            miniMapBitmap = miniMapBitmap,
+            isFrontCamera = isFrontCamera,
+            modifier = modifier,
+            onMiniMapClick = onMiniMapClick,
+            onClick = onClick
+        )
+        StampLayoutTemplate.CONSTRUCTION_LOG -> ConstructionLogStampCard(
+            telemetry = telemetry,
+            config = config,
+            miniMapBitmap = miniMapBitmap,
+            isFrontCamera = isFrontCamera,
+            modifier = modifier,
+            onMiniMapClick = onMiniMapClick,
+            onClick = onClick
+        )
+        StampLayoutTemplate.MINIMAL_BANNER -> MinimalBannerStampCard(
+            telemetry = telemetry,
+            config = config,
+            isFrontCamera = isFrontCamera,
+            modifier = modifier,
+            onClick = onClick
+        )
+        StampLayoutTemplate.WEATHER_STATION -> WeatherStationStampCard(
+            telemetry = telemetry,
+            config = config,
+            miniMapBitmap = miniMapBitmap,
+            isFrontCamera = isFrontCamera,
+            modifier = modifier,
+            onMiniMapClick = onMiniMapClick,
+            onClick = onClick
+        )
+        StampLayoutTemplate.SPLIT_GLASS -> SplitGlassStampCard(
+            telemetry = telemetry,
+            config = config,
+            miniMapBitmap = miniMapBitmap,
+            isFrontCamera = isFrontCamera,
+            modifier = modifier,
+            onMiniMapClick = onMiniMapClick,
+            onClick = onClick
+        )
+        StampLayoutTemplate.POSTCARD_TRAVEL -> PostcardTravelStampCard(
+            telemetry = telemetry,
+            config = config,
+            miniMapBitmap = miniMapBitmap,
+            isFrontCamera = isFrontCamera,
+            modifier = modifier,
+            onMiniMapClick = onMiniMapClick,
+            onClick = onClick
+        )
         StampLayoutTemplate.CLASSIC, StampLayoutTemplate.ADVANCE -> AdvanceOrClassicStampCard(
             telemetry = telemetry,
             config = if (config.layoutTemplate == StampLayoutTemplate.CLASSIC) {
@@ -189,6 +241,8 @@ private fun AdvanceOrClassicStampCard(
         StampTemplate.CLASSIC_WHITE -> Color(0xFFF6F9FB).copy(alpha = alpha)
         StampTemplate.MINIMAL_BAR -> Color(0xFF090D11).copy(alpha = (alpha * 0.85f).coerceAtLeast(0.42f))
         StampTemplate.CORNER_BADGE -> Color(0xFF0D141A).copy(alpha = alpha)
+        StampTemplate.GLASS_FROST -> Color(0xFF142330).copy(alpha = (alpha * 0.78f).coerceAtLeast(0.42f))
+        StampTemplate.GOLD_PRESTIGE -> Color(0xFF0B0D11).copy(alpha = (alpha * 0.92f).coerceAtLeast(0.55f))
     }
 
     val textOverlayAlpha = alpha.coerceAtLeast(0.65f)
@@ -227,7 +281,15 @@ private fun AdvanceOrClassicStampCard(
             .widthIn(max = maxCardWidth)
             .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
-            .border(0.8.dp, Color.White.copy(alpha = if (isLight) 0.25f else 0.14f), RoundedCornerShape(12.dp))
+            .border(
+                width = if (config.template == StampTemplate.GOLD_PRESTIGE) 1.2.dp else 0.9.dp,
+                color = when (config.template) {
+                    StampTemplate.GLASS_FROST -> SignalCyan.copy(alpha = 0.48f)
+                    StampTemplate.GOLD_PRESTIGE -> ShutterGold.copy(alpha = 0.68f)
+                    else -> Color.White.copy(alpha = if (isLight) 0.25f else 0.14f)
+                },
+                shape = RoundedCornerShape(12.dp)
+            )
             .then(clickableModifier)
             .padding(horizontal = 8.dp, vertical = 8.dp)
     ) {
@@ -1207,7 +1269,7 @@ private fun NavigationalCompassStampCard(
 }
 
 @Composable
-private fun BrandWatermarkColumn(
+internal fun BrandWatermarkColumn(
     config: StampConfig,
     telemetry: GpsTelemetry,
     titleColor: Color,
@@ -1304,7 +1366,7 @@ private fun BrandWatermarkColumn(
     }
 }
 
-private fun buildTelemetryMetricItems(
+internal fun buildTelemetryMetricItems(
     telemetry: GpsTelemetry,
     config: StampConfig
 ): List<Triple<ImageVector, Color, String>> = buildList {
@@ -1345,7 +1407,7 @@ private fun buildTelemetryMetricItems(
 }
 
 @Composable
-private fun MetricChipItem(
+internal fun MetricChipItem(
     icon: ImageVector,
     tint: Color,
     label: String,

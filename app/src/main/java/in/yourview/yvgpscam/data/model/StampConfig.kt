@@ -15,7 +15,9 @@ enum class StampTemplate(val displayName: String, val subtitle: String) {
     TACTICAL_DARK("Advance Dark", "Translucent dark telemetry card with mini-map"),
     CLASSIC_WHITE("Classic Field", "High-contrast light survey report card"),
     MINIMAL_BAR("Minimal Bar", "Sleek low-profile coordinate strip"),
-    CORNER_BADGE("Corner Badge", "Compact logo emblem + mini-map badge")
+    CORNER_BADGE("Corner Badge", "Compact logo emblem + mini-map badge"),
+    GLASS_FROST("Frosted Glass", "Translucent slate frosted card with crisp cyan rim"),
+    GOLD_PRESTIGE("Gold Edition", "Deep obsidian card with signature YV Gold trim")
 }
 
 enum class StampLayoutTemplate(val displayName: String, val subtitle: String) {
@@ -24,7 +26,13 @@ enum class StampLayoutTemplate(val displayName: String, val subtitle: String) {
     DATETIME("DateTime Template", "Hero digital clock, date split & coordinates"),
     CLASSIC("Classic Template", "Clean bright survey card with mini-map & telemetry"),
     REPORTING("Reporting Template", "Check In status badge, inspector & site coordinates"),
-    NAVIGATIONAL_COMPASS("Navigational Compass", "Azimuth compass dial with facing direction & telemetry")
+    NAVIGATIONAL_COMPASS("Navigational Compass", "Azimuth compass dial with facing direction & telemetry"),
+    FIELD_GRID("Field Grid Pro", "Structured survey grid with mini-map, GPS lock & altitude"),
+    CONSTRUCTION_LOG("Site Inspection", "High-visibility amber banner for engineering & field logs"),
+    MINIMAL_BANNER("Cinema Bottom Bar", "Ultra-slim translucent footer leaving maximum photo view"),
+    WEATHER_STATION("Weather & Elevation", "Highlights live temperature, humidity, wind, pressure & altitude"),
+    SPLIT_GLASS("Frosted Split Card", "Dual-column frosted slate card for address & coordinates"),
+    POSTCARD_TRAVEL("Travel Postcard", "Warm editorial header with flag badge, date & YVGPSCAM seal")
 }
 
 enum class FileNameField(val displayName: String) {

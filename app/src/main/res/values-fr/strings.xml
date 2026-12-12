@@ -47,7 +47,9 @@
     <string name="settings_back">Retour</string>
     <string name="settings_section_general">Général</string>
     <string name="settings_language">Langue</string>
-    <string name="settings_app_theme">Thème de l\'app</string>
+    <string name="settings_dark_mode_toggle">Mode sombre</string>
+    <string name="settings_dark_mode_sub">Basculer instantanément entre thème sombre et clair</string>
+    <string name="settings_app_theme">Mode de thème</string>
     <string name="settings_section_camera">Caméra</string>
     <string name="settings_photo_quality">Qualité photo</string>
     <string name="settings_video_quality">Qualité vidéo</string>
@@ -86,6 +88,12 @@
     <string name="settings_auto_open_update_sub">Lancer YVGPSCAM automatiquement après installation</string>
     <string name="settings_update_feed_url">URL du flux de mise à jour</string>
     <string name="settings_check_updates">Vérifier les mises à jour</string>
+    <string name="settings_help_faq">Aide et guide d\'utilisation</string>
+    <string name="settings_help_faq_sub">Guide des fonctions, conseils et support (yourview.in)</string>
+    <string name="settings_privacy_policy">Politique de confidentialité</string>
+    <string name="settings_privacy_policy_sub">Autorisations, position, fichiers locaux et Drive</string>
+    <string name="settings_terms_of_service">Conditions d\'utilisation</string>
+    <string name="settings_terms_of_service_sub">Règles d\'usage, précision GPS et droits</string>
     <string name="settings_about_app">À propos de YVGPSCAM</string>
     <string name="settings_maps_sdk_status">Statut du moteur de carte</string>
     <string name="settings_maps_sdk_active">Actif — Moteur de carte interactif YVGPSCAM activé</string>

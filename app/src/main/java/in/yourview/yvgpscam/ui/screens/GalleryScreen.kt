@@ -113,10 +113,6 @@ import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
 import `in`.yourview.yvgpscam.ui.components.ModernFloatingCapsule
 import `in`.yourview.yvgpscam.ui.components.ModernGlassCircleButton
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
-import `in`.yourview.yvgpscam.ui.theme.ObsidianBg
-import `in`.yourview.yvgpscam.ui.theme.ObsidianBorder
-import `in`.yourview.yvgpscam.ui.theme.ObsidianSurface
-import `in`.yourview.yvgpscam.ui.theme.ObsidianSurfaceHigh
 import `in`.yourview.yvgpscam.ui.theme.ShutterGold
 import `in`.yourview.yvgpscam.ui.theme.TelemetryEmerald
 import `in`.yourview.yvgpscam.ui.viewmodel.DateFilterPreset
@@ -238,11 +234,7 @@ fun GalleryScreen(
                             }
 
                             Text(
-                                text = if (selectedPhotoIds.size == 1) {
-                                    "1 item sele..."
-                                } else {
-                                    "${selectedPhotoIds.size} selected"
-                                },
+                                text = "${selectedPhotoIds.size} selected",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -750,7 +742,7 @@ fun GalleryScreen(
                     modifier = Modifier
                         .weight(0.52f)
                         .fillMaxHeight()
-                        .border(1.dp, ObsidianBorder)
+                        .border(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     if (activeId != null) {
                         PhotoDetailScreen(
@@ -948,11 +940,11 @@ private fun BatchRenameTemplateDialog(
                 }
 
                 Surface(
-                    color = ObsidianSurfaceHigh,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, ObsidianBorder, RoundedCornerShape(10.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text(

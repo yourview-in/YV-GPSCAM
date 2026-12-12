@@ -39,12 +39,19 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -81,9 +88,9 @@ import `in`.yourview.yvgpscam.ui.screens.PhotoDetailScreen
 import `in`.yourview.yvgpscam.ui.screens.SettingsScreen
 import `in`.yourview.yvgpscam.ui.screens.StampStudioScreen
 import `in`.yourview.yvgpscam.ui.screens.TemplatePickerScreen
-import `in`.yourview.yvgpscam.ui.theme.ObsidianBg
-import `in`.yourview.yvgpscam.ui.theme.ObsidianSurface
-import `in`.yourview.yvgpscam.ui.theme.TelemetryEmerald
+import `in`.yourview.yvgpscam.ui.screens.WelcomeScreen
+import androidx.compose.foundation.isSystemInDarkTheme
+import `in`.yourview.yvgpscam.data.model.AppThemeMode
 import `in`.yourview.yvgpscam.ui.theme.YvGpsCamTheme
 import `in`.yourview.yvgpscam.ui.viewmodel.CameraViewModel
 import `in`.yourview.yvgpscam.ui.viewmodel.GalleryViewModel
@@ -130,6 +137,7 @@ private class VolumeInterceptorHolder {
 class MainActivity : ComponentActivity() {
     private val volumeInterceptor = VolumeInterceptorHolder()
     private val notificationUpdateTrigger = kotlinx.coroutines.flow.MutableStateFlow(0)
+    private var currentIsDarkTheme: Boolean = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -137,7 +145,7 @@ class MainActivity : ComponentActivity() {
             requestedOrientation = resolveScreenOrientationForRoute(isMainCameraPage = true)
         }
         enableEdgeToEdge()
-        applyAppImmersiveFullScreen(window, immersive = true)
+        applyAppImmersiveFullScreen(window, immersive = true, isDarkTheme = currentIsDarkTheme)
         val container = YvGpsCamContainer(applicationContext)
         container.autoSyncCoordinator.start()
         container.appUpdateCoordinator.schedulePeriodicUpdateChecks()
@@ -154,7 +162,8 @@ class MainActivity : ComponentActivity() {
                 container = container,
                 appContext = applicationContext,
                 volumeInterceptor = volumeInterceptor,
-                notificationUpdateTrigger = notificationUpdateTrigger
+                notificationUpdateTrigger = notificationUpdateTrigger,
+                onThemeModeResolved = { isDark -> currentIsDarkTheme = isDark }
             )
         }
     }
@@ -162,7 +171,7 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            applyAppImmersiveFullScreen(window, immersive = true)
+            applyAppImmersiveFullScreen(window, immersive = true, isDarkTheme = currentIsDarkTheme)
         }
     }
 
@@ -188,7 +197,8 @@ private fun YvGpsCamApp(
     container: YvGpsCamContainer,
     appContext: Context,
     volumeInterceptor: VolumeInterceptorHolder,
-    notificationUpdateTrigger: kotlinx.coroutines.flow.StateFlow<Int>
+    notificationUpdateTrigger: kotlinx.coroutines.flow.StateFlow<Int>,
+    onThemeModeResolved: (Boolean) -> Unit = {}
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -196,8 +206,6 @@ private fun YvGpsCamApp(
     val localContext = LocalContext.current
     val hostActivity = remember(localContext) { localContext.findActivity() }
     val isMainCameraPage = currentDestination == null || currentDestination.hasRoute<CameraRoute>()
-
-    SystemBarsImmersiveEffect(immersive = true)
 
     LaunchedEffect(isMainCameraPage, hostActivity) {
         hostActivity?.requestedOrientation = resolveScreenOrientationForRoute(isMainCameraPage)
@@ -237,6 +245,16 @@ private fun YvGpsCamApp(
     )
 
     val stampConfig by cameraViewModel.stampConfig.collectAsStateWithLifecycle()
+    val systemDark = isSystemInDarkTheme()
+    val resolvedDarkTheme = when (stampConfig.appThemeMode) {
+        AppThemeMode.DARK -> true
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.SYSTEM -> systemDark
+    }
+    LaunchedEffect(resolvedDarkTheme) {
+        onThemeModeResolved(resolvedDarkTheme)
+    }
+    SystemBarsImmersiveEffect(immersive = true, isDarkTheme = resolvedDarkTheme)
     val isNetworkOnline by container.networkConnectivityObserver.isOnline.collectAsStateWithLifecycle()
     val appUpdateState by container.appUpdateCoordinator.updateState.collectAsStateWithLifecycle()
     val autoPushUpdates by container.appUpdateCoordinator.autoPushEnabled.collectAsStateWithLifecycle()
@@ -356,6 +374,8 @@ private fun YvGpsCamApp(
         LocaleHelper.applyLocaleToContext(localContext, stampConfig.appLanguage)
     }
 
+    var showWelcome by rememberSaveable { mutableStateOf(true) }
+
     CompositionLocalProvider(
         LocalContext provides localizedContext,
         LocalConfiguration provides localizedContext.resources.configuration
@@ -370,8 +390,8 @@ private fun YvGpsCamApp(
                     bottomBar = {
                         if (!useNavRail && !isFullHeightSubScreen) {
                             NavigationBar(
-                                containerColor = ObsidianSurface,
-                                tonalElevation = 0.dp
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 2.dp
                             ) {
                                 destinations.forEach { dest ->
                                     val selected = when (dest.route) {
@@ -394,9 +414,9 @@ private fun YvGpsCamApp(
                                         },
                                         label = { Text(destLabel) },
                                         colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = ObsidianBg,
-                                            selectedTextColor = TelemetryEmerald,
-                                            indicatorColor = TelemetryEmerald,
+                                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.primary,
                                             unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                             unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                         ),
@@ -414,7 +434,7 @@ private fun YvGpsCamApp(
                     ) {
                         if (useNavRail && !isFullHeightSubScreen) {
                             NavigationRail(
-                                containerColor = ObsidianSurface,
+                                containerColor = MaterialTheme.colorScheme.surface,
                                 modifier = Modifier.fillMaxHeight()
                             ) {
                                 destinations.forEach { dest ->
@@ -438,9 +458,11 @@ private fun YvGpsCamApp(
                                         },
                                         label = { Text(destLabel) },
                                         colors = NavigationRailItemDefaults.colors(
-                                            selectedIconColor = ObsidianBg,
-                                            selectedTextColor = TelemetryEmerald,
-                                            indicatorColor = TelemetryEmerald
+                                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.primary,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                         ),
                                         modifier = Modifier.testTag(dest.testTag)
                                     )
@@ -612,21 +634,32 @@ private fun YvGpsCamApp(
                 }
             }
 
-            appUpdateState?.let { pendingUpdate ->
-                AppUpdateDialog(
-                    updateState = pendingUpdate,
-                    onUpdateNow = {
-                        hostActivity?.let { activity ->
-                            container.appUpdateCoordinator.startUpdate(activity, updateFlowLauncher)
-                        } ?: container.appUpdateCoordinator.openStoreListing(localContext, pendingUpdate.storeUrl)
-                    },
-                    onRestartToInstall = {
-                        container.appUpdateCoordinator.completeFlexibleUpdate()
-                    },
-                    onDismiss = {
-                        container.appUpdateCoordinator.dismissUpdateForNow()
-                    }
+            AnimatedVisibility(
+                visible = showWelcome,
+                exit = fadeOut(animationSpec = tween(320)) + scaleOut(targetScale = 1.04f, animationSpec = tween(320))
+            ) {
+                WelcomeScreen(
+                    onFinished = { showWelcome = false }
                 )
+            }
+
+            if (!showWelcome) {
+                appUpdateState?.let { pendingUpdate ->
+                    AppUpdateDialog(
+                        updateState = pendingUpdate,
+                        onUpdateNow = {
+                            hostActivity?.let { activity ->
+                                container.appUpdateCoordinator.startUpdate(activity, updateFlowLauncher)
+                            } ?: container.appUpdateCoordinator.openStoreListing(localContext, pendingUpdate.storeUrl)
+                        },
+                        onRestartToInstall = {
+                            container.appUpdateCoordinator.completeFlexibleUpdate()
+                        },
+                        onDismiss = {
+                            container.appUpdateCoordinator.dismissUpdateForNow()
+                        }
+                    )
+                }
             }
         }
     }

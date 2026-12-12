@@ -47,7 +47,9 @@
     <string name="settings_back">वापस</string>
     <string name="settings_section_general">सामान्य</string>
     <string name="settings_language">भाषा</string>
-    <string name="settings_app_theme">ऐप थीम</string>
+    <string name="settings_dark_mode_toggle">डार्क मोड</string>
+    <string name="settings_dark_mode_sub">डार्क और लाइट थीम के बीच तुरंत बदलें</string>
+    <string name="settings_app_theme">ऐप थीम मोड</string>
     <string name="settings_section_camera">कैमरा</string>
     <string name="settings_photo_quality">फोटो गुणवत्ता</string>
     <string name="settings_video_quality">वीडियो गुणवत्ता</string>
@@ -86,6 +88,12 @@
     <string name="settings_auto_open_update_sub">अपडेट इंस्टॉलेशन पूरा होने पर YVGPSCAM स्वतः खोलें</string>
     <string name="settings_update_feed_url">अपडेट रिलीज़ फ़ीड URL</string>
     <string name="settings_check_updates">अपडेट जांचें</string>
+    <string name="settings_help_faq">सहायता और उपयोगकर्ता गाइड</string>
+    <string name="settings_help_faq_sub">फ़ीचर गाइड, सुझाव और सीधा समर्थन (yourview.in)</string>
+    <string name="settings_privacy_policy">गोपनीयता नीति</string>
+    <string name="settings_privacy_policy_sub">अनुमतियां, लोकेशन, स्थानीय फ़ाइलें और Google ड्राइव</string>
+    <string name="settings_terms_of_service">सेवा की शर्तें</string>
+    <string name="settings_terms_of_service_sub">उपयोग की शर्तें, सेंसर सटीकता और सामग्री अधिकार</string>
     <string name="settings_about_app">YVGPSCAM के बारे में</string>
     <string name="settings_maps_sdk_status">मैप इंजन स्थिति</string>
     <string name="settings_maps_sdk_active">सक्रिय — YVGPSCAM इंटरैक्टिव मैप इंजन सक्षम</string>

@@ -92,6 +92,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.ui.graphics.luminance
 import `in`.yourview.yvgpscam.BuildConfig
 import `in`.yourview.yvgpscam.R
 import `in`.yourview.yvgpscam.data.model.AppThemeMode
@@ -103,7 +110,10 @@ import `in`.yourview.yvgpscam.data.model.VolumeButtonAction
 import `in`.yourview.yvgpscam.map.GoogleMapsConfig
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
+import `in`.yourview.yvgpscam.ui.components.HelpAndSupportDialog
 import `in`.yourview.yvgpscam.ui.components.ModernGlassCircleButton
+import `in`.yourview.yvgpscam.ui.components.PrivacyPolicyDialog
+import `in`.yourview.yvgpscam.ui.components.TermsOfServiceDialog
 import `in`.yourview.yvgpscam.ui.theme.ShutterGold
 import `in`.yourview.yvgpscam.ui.theme.TelemetryEmerald
 import `in`.yourview.yvgpscam.ui.viewmodel.CameraViewModel
@@ -122,6 +132,9 @@ private enum class SettingsChoiceDialog {
     STAMP_ORIENTATION,
     EMAIL_ADDRESS,
     UPDATE_FEED_URL,
+    HELP_FAQ,
+    PRIVACY_POLICY,
+    TERMS_OF_SERVICE,
     ABOUT_APP
 }
 
@@ -204,6 +217,12 @@ fun SettingsScreen(
         ) {
             // GENERAL
             item {
+                val systemDark = isSystemInDarkTheme()
+                val isDarkActive = when (config.appThemeMode) {
+                    AppThemeMode.DARK -> true
+                    AppThemeMode.LIGHT -> false
+                    AppThemeMode.SYSTEM -> systemDark
+                }
                 SettingsSectionHeader(stringResource(R.string.settings_section_general))
                 SettingsCardContainer {
                     SettingsNavigationRow(
@@ -212,6 +231,19 @@ fun SettingsScreen(
                         subtitle = config.appLanguage,
                         onClick = { activeDialog = SettingsChoiceDialog.LANGUAGE },
                         testTag = "settings_language_row"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsSwitchRow(
+                        icon = if (isDarkActive) Icons.Default.DarkMode else Icons.Default.LightMode,
+                        title = stringResource(R.string.settings_dark_mode_toggle),
+                        subtitle = stringResource(R.string.settings_dark_mode_sub),
+                        checked = isDarkActive,
+                        onCheckedChange = { enableDark ->
+                            viewModel.updateStampConfig {
+                                it.copy(appThemeMode = if (enableDark) AppThemeMode.DARK else AppThemeMode.LIGHT)
+                            }
+                        },
+                        testTag = "settings_dark_mode_switch"
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsNavigationRow(
@@ -333,15 +365,17 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        val isLightTheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
+                        val badgeAccent = if (isLightTheme) Color(0xFF9A6700) else ShutterGold
                         Surface(
-                            color = ShutterGold.copy(alpha = 0.2f),
+                            color = badgeAccent.copy(alpha = 0.16f),
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
                                 text = "ON",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = ShutterGold,
+                                color = badgeAccent,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
@@ -532,6 +566,30 @@ fun SettingsScreen(
                         },
                         onClick = onCheckForUpdates,
                         testTag = "settings_check_updates_row"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavigationRow(
+                        icon = Icons.AutoMirrored.Filled.HelpOutline,
+                        title = stringResource(R.string.settings_help_faq),
+                        subtitle = stringResource(R.string.settings_help_faq_sub),
+                        onClick = { activeDialog = SettingsChoiceDialog.HELP_FAQ },
+                        testTag = "settings_help_faq_row"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavigationRow(
+                        icon = Icons.Default.PrivacyTip,
+                        title = stringResource(R.string.settings_privacy_policy),
+                        subtitle = stringResource(R.string.settings_privacy_policy_sub),
+                        onClick = { activeDialog = SettingsChoiceDialog.PRIVACY_POLICY },
+                        testTag = "settings_privacy_policy_row"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavigationRow(
+                        icon = Icons.Default.Gavel,
+                        title = stringResource(R.string.settings_terms_of_service),
+                        subtitle = stringResource(R.string.settings_terms_of_service_sub),
+                        onClick = { activeDialog = SettingsChoiceDialog.TERMS_OF_SERVICE },
+                        testTag = "settings_terms_row"
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsNavigationRow(
@@ -738,6 +796,18 @@ fun SettingsScreen(
             )
         }
 
+        SettingsChoiceDialog.HELP_FAQ -> {
+            HelpAndSupportDialog(onDismiss = { activeDialog = SettingsChoiceDialog.NONE })
+        }
+
+        SettingsChoiceDialog.PRIVACY_POLICY -> {
+            PrivacyPolicyDialog(onDismiss = { activeDialog = SettingsChoiceDialog.NONE })
+        }
+
+        SettingsChoiceDialog.TERMS_OF_SERVICE -> {
+            TermsOfServiceDialog(onDismiss = { activeDialog = SettingsChoiceDialog.NONE })
+        }
+
         SettingsChoiceDialog.ABOUT_APP -> {
             AlertDialog(
                 onDismissRequest = { activeDialog = SettingsChoiceDialog.NONE },
@@ -764,7 +834,7 @@ fun SettingsScreen(
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Text(
-                            text = "Brand: YourView • yourview.in\nApp Version: v${installedBuild.versionName} (Build ${installedBuild.versionCode})\nPackage: ${installedBuild.packageName}\nBuild Model: ${installedBuild.deviceModel}\nAndroid OS: Android ${installedBuild.androidVersion} (${installedBuild.buildDisplay})",
+                            text = "Brand: YourView • yourview.in\nSupport: yourview.in@gmail.com\nApp Version: v${installedBuild.versionName} (Build ${installedBuild.versionCode})\nPackage: ${installedBuild.packageName}\nBuild Model: ${installedBuild.deviceModel}\nAndroid OS: Android ${installedBuild.androidVersion} (${installedBuild.buildDisplay})",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -772,7 +842,7 @@ fun SettingsScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = { activeDialog = SettingsChoiceDialog.NONE }) {
-                        Text("Close", color = TelemetryEmerald, fontWeight = FontWeight.Bold)
+                        Text("Close", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     }
                 }
             )
@@ -784,11 +854,12 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsSectionHeader(title: String) {
+    val isLightTheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
     Text(
         text = title,
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.Bold,
-        color = ShutterGold,
+        color = if (isLightTheme) Color(0xFF9A6700) else ShutterGold,
         modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
     )
 }
@@ -814,6 +885,8 @@ private fun SettingsNavigationRow(
     onClick: () -> Unit,
     testTag: String
 ) {
+    val isLightTheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val navAccent = if (isLightTheme) Color(0xFF9A6700) else ShutterGold
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -827,14 +900,14 @@ private fun SettingsNavigationRow(
             modifier = Modifier
                 .size(38.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(ShutterGold.copy(alpha = 0.14f))
-                .border(0.8.dp, ShutterGold.copy(alpha = 0.30f), RoundedCornerShape(12.dp)),
+                .background(navAccent.copy(alpha = 0.14f))
+                .border(0.8.dp, navAccent.copy(alpha = 0.30f), RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = ShutterGold,
+                tint = navAccent,
                 modifier = Modifier.size(19.dp)
             )
         }
@@ -872,7 +945,7 @@ private fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String
 ) {
-    val activeAccent = if (checked) TelemetryEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+    val activeAccent = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -887,11 +960,11 @@ private fun SettingsSwitchRow(
                 .size(38.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(
-                    if (checked) TelemetryEmerald.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant
+                    if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant
                 )
                 .border(
                     width = 0.8.dp,
-                    color = if (checked) TelemetryEmerald.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline,
+                    color = if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline,
                     shape = RoundedCornerShape(12.dp)
                 ),
             contentAlignment = Alignment.Center

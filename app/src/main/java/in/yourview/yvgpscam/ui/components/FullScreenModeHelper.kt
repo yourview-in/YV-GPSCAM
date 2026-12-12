@@ -19,7 +19,11 @@ tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-fun applyAppImmersiveFullScreen(window: Window, immersive: Boolean = true) {
+fun applyAppImmersiveFullScreen(
+    window: Window,
+    immersive: Boolean = true,
+    isDarkTheme: Boolean = true
+) {
     WindowCompat.setDecorFitsSystemWindows(window, false)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         val params = window.attributes
@@ -30,6 +34,8 @@ fun applyAppImmersiveFullScreen(window: Window, immersive: Boolean = true) {
     val controller = WindowCompat.getInsetsController(window, window.decorView)
     controller.systemBarsBehavior =
         WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    controller.isAppearanceLightStatusBars = !isDarkTheme
+    controller.isAppearanceLightNavigationBars = !isDarkTheme
     if (immersive) {
         controller.hide(WindowInsetsCompat.Type.systemBars())
     } else {
@@ -40,17 +46,18 @@ fun applyAppImmersiveFullScreen(window: Window, immersive: Boolean = true) {
 @Composable
 fun SystemBarsImmersiveEffect(
     immersive: Boolean = true,
+    isDarkTheme: Boolean = true,
     restoreSystemBarsOnDispose: Boolean = false
 ) {
     val view = LocalView.current
-    DisposableEffect(view, immersive, restoreSystemBarsOnDispose) {
+    DisposableEffect(view, immersive, isDarkTheme, restoreSystemBarsOnDispose) {
         val window = view.context.findActivity()?.window
         if (window != null) {
-            applyAppImmersiveFullScreen(window, immersive)
+            applyAppImmersiveFullScreen(window, immersive = immersive, isDarkTheme = isDarkTheme)
         }
         onDispose {
             if (restoreSystemBarsOnDispose && immersive && window != null) {
-                applyAppImmersiveFullScreen(window, immersive = false)
+                applyAppImmersiveFullScreen(window, immersive = false, isDarkTheme = isDarkTheme)
             }
         }
     }

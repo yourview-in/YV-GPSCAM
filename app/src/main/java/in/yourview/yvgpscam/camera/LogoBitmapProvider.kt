@@ -39,90 +39,94 @@ object LogoBitmapProvider {
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val s = size.toFloat()
+        val cx = s / 2f
+        val cy = s / 2f
 
-        // Dark obsidian rounded square badge
+        // Deep navy slate badge (#111D29)
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(14, 23, 28)
+            color = Color.rgb(17, 29, 41)
             style = Paint.Style.FILL
         }
         canvas.drawRoundRect(RectF(0f, 0f, s, s), s * 0.22f, s * 0.22f, bgPaint)
 
-        // Subtle gold border
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(229, 169, 59)
-            style = Paint.Style.STROKE
-            strokeWidth = s * 0.04f
-        }
-        canvas.drawRoundRect(
-            RectF(s * 0.04f, s * 0.04f, s * 0.96f, s * 0.96f),
-            s * 0.20f,
-            s * 0.20f,
-            borderPaint
-        )
-
         val goldShader = LinearGradient(
-            s * 0.15f, s * 0.2f, s * 0.85f, s * 0.8f,
+            s * 0.15f, s * 0.15f, s * 0.85f, s * 0.85f,
             intArrayOf(
-                Color.rgb(179, 128, 38),
-                Color.rgb(243, 202, 102),
-                Color.rgb(214, 146, 52)
+                Color.rgb(199, 138, 38),
+                Color.rgb(247, 207, 107),
+                Color.rgb(224, 158, 52)
             ),
             null,
             Shader.TileMode.CLAMP
         )
+
+        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = goldShader
+            style = Paint.Style.STROKE
+            strokeWidth = (s * 0.032f).coerceAtLeast(1.5f)
+        }
+        val outerR = s * 0.37f
+        val innerR = s * 0.24f
+        canvas.drawCircle(cx, cy, outerR, ringPaint)
+        ringPaint.strokeWidth = (s * 0.022f).coerceAtLeast(1.2f)
+        canvas.drawCircle(cx, cy, innerR, ringPaint)
+
+        // Aperture blades
+        for (i in 0 until 6) {
+            val a1 = Math.toRadians((i * 60).toDouble())
+            val a2 = Math.toRadians((i * 60 + 38).toDouble())
+            canvas.drawLine(
+                cx + (innerR * kotlin.math.cos(a1)).toFloat(),
+                cy + (innerR * kotlin.math.sin(a1)).toFloat(),
+                cx + (outerR * kotlin.math.cos(a2)).toFloat(),
+                cy + (outerR * kotlin.math.sin(a2)).toFloat(),
+                ringPaint
+            )
+        }
+
+        // Emerald cardinal ticks
+        val emeraldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(16, 224, 154)
+            style = Paint.Style.STROKE
+            strokeWidth = (s * 0.032f).coerceAtLeast(1.5f)
+            strokeCap = Paint.Cap.ROUND
+        }
+        val tickInner = s * 0.40f
+        val tickOuter = s * 0.46f
+        canvas.drawLine(cx, cy - tickInner, cx, cy - tickOuter, emeraldPaint)
+        canvas.drawLine(cx, cy + tickInner, cx, cy + tickOuter, emeraldPaint)
+        canvas.drawLine(cx - tickInner, cy, cx - tickOuter, cy, emeraldPaint)
+        canvas.drawLine(cx + tickInner, cy, cx + tickOuter, cy, emeraldPaint)
 
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = goldShader
             style = Paint.Style.FILL
         }
 
-        // Viewfinder corner brackets over Y
-        val bracketStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = goldShader
-            style = Paint.Style.STROKE
-            strokeWidth = s * 0.055f
-            strokeCap = Paint.Cap.SQUARE
-        }
-        // Left top bracket
-        val leftBracket = Path().apply {
-            moveTo(s * 0.16f, s * 0.34f)
-            lineTo(s * 0.16f, s * 0.21f)
-            lineTo(s * 0.29f, s * 0.21f)
-        }
-        canvas.drawPath(leftBracket, bracketStroke)
-
-        // Right top bracket
-        val rightBracket = Path().apply {
-            moveTo(s * 0.49f, s * 0.21f)
-            lineTo(s * 0.62f, s * 0.21f)
-            lineTo(s * 0.62f, s * 0.34f)
-        }
-        canvas.drawPath(rightBracket, bracketStroke)
-
-        // Stylized bold geometric 'Y'
+        // Geometric 'Y' watermark
         val yPath = Path().apply {
-            moveTo(s * 0.18f, s * 0.27f)
-            lineTo(s * 0.31f, s * 0.27f)
-            lineTo(s * 0.39f, s * 0.44f)
-            lineTo(s * 0.47f, s * 0.27f)
-            lineTo(s * 0.60f, s * 0.27f)
-            lineTo(s * 0.45f, s * 0.56f)
-            lineTo(s * 0.45f, s * 0.78f)
-            lineTo(s * 0.33f, s * 0.78f)
-            lineTo(s * 0.33f, s * 0.56f)
+            moveTo(s * 0.34f, s * 0.37f)
+            lineTo(s * 0.41f, s * 0.37f)
+            lineTo(s * 0.46f, s * 0.47f)
+            lineTo(s * 0.51f, s * 0.37f)
+            lineTo(s * 0.57f, s * 0.37f)
+            lineTo(s * 0.49f, s * 0.53f)
+            lineTo(s * 0.49f, s * 0.66f)
+            lineTo(s * 0.43f, s * 0.66f)
+            lineTo(s * 0.43f, s * 0.53f)
             close()
         }
         canvas.drawPath(yPath, fillPaint)
 
-        // Stylized bold geometric 'V'
+        // Interlocking geometric 'V' watermark
         val vPath = Path().apply {
-            moveTo(s * 0.49f, s * 0.48f)
-            lineTo(s * 0.57f, s * 0.38f)
-            lineTo(s * 0.63f, s * 0.61f)
-            lineTo(s * 0.75f, s * 0.27f)
-            lineTo(s * 0.87f, s * 0.27f)
-            lineTo(s * 0.69f, s * 0.78f)
-            lineTo(s * 0.57f, s * 0.78f)
+            moveTo(s * 0.50f, s * 0.50f)
+            lineTo(s * 0.54f, s * 0.43f)
+            lineTo(s * 0.58f, s * 0.56f)
+            lineTo(s * 0.64f, s * 0.37f)
+            lineTo(s * 0.70f, s * 0.37f)
+            lineTo(s * 0.60f, s * 0.66f)
+            lineTo(s * 0.55f, s * 0.66f)
             close()
         }
         canvas.drawPath(vPath, fillPaint)

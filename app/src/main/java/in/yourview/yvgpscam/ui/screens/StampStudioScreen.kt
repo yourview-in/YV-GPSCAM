@@ -82,12 +82,7 @@ import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
 import `in`.yourview.yvgpscam.ui.components.StampPreviewCard
 import `in`.yourview.yvgpscam.ui.components.YvGpsCamLogoBadge
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
-import `in`.yourview.yvgpscam.ui.theme.ObsidianBg
-import `in`.yourview.yvgpscam.ui.theme.ObsidianBorder
-import `in`.yourview.yvgpscam.ui.theme.ObsidianSurface
-import `in`.yourview.yvgpscam.ui.theme.ObsidianSurfaceHigh
 import `in`.yourview.yvgpscam.ui.theme.ShutterGold
-import `in`.yourview.yvgpscam.ui.theme.TelemetryEmerald
 import `in`.yourview.yvgpscam.ui.viewmodel.CameraViewModel
 import kotlin.math.roundToInt
 
@@ -137,11 +132,11 @@ fun StampStudioScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianBg)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Header: < Advance Template (IMG_4848)
+        // Header: < Advance Template
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -157,14 +152,14 @@ fun StampStudioScreen(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back to camera",
-                    tint = Color.White
+                    tint = MaterialTheme.colorScheme.onBackground
                 )
             }
             Text(
                 text = "Advance Template",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .weight(1f)
@@ -172,7 +167,7 @@ fun StampStudioScreen(
             )
         }
 
-        HorizontalDivider(color = ObsidianBorder)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         // Live Interactive Stamp Preview Stage (top)
         val stampAlignment = when (config.stampPosition) {
@@ -198,7 +193,7 @@ fun StampStudioScreen(
                         )
                     )
                 )
-                .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
                 .padding(10.dp),
             contentAlignment = stampAlignment
         ) {
@@ -220,11 +215,11 @@ fun StampStudioScreen(
             // 1. 4-Card Map Type Selector matching IMG_4849 (Normal | Satellite | Terrain | Hybrid)
             item {
                 Surface(
-                    color = ObsidianSurface,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Row(
@@ -236,7 +231,11 @@ fun StampStudioScreen(
                                     .size(22.dp)
                                     .clip(CircleShape)
                                     .background(if (config.showMiniMap) ShutterGold else Color.Transparent)
-                                    .border(1.5.dp, if (config.showMiniMap) ShutterGold else ObsidianBorder, CircleShape)
+                                    .border(
+                                        1.5.dp,
+                                        if (config.showMiniMap) ShutterGold else MaterialTheme.colorScheme.outline,
+                                        CircleShape
+                                    )
                                     .clickable {
                                         viewModel.updateStampConfig { it.copy(showMiniMap = !it.showMiniMap) }
                                     }
@@ -251,7 +250,7 @@ fun StampStudioScreen(
                                 text = "Map Type",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
@@ -259,7 +258,7 @@ fun StampStudioScreen(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = ShutterGold
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
 
@@ -282,10 +281,10 @@ fun StampStudioScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(if (selected) ShutterGold.copy(alpha = 0.16f) else ObsidianSurfaceHigh)
+                                        .background(if (selected) ShutterGold.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant)
                                         .border(
                                             width = if (selected) 1.8.dp else 1.dp,
-                                            color = if (selected) ShutterGold else ObsidianBorder,
+                                            color = if (selected) ShutterGold else MaterialTheme.colorScheme.outline,
                                             shape = RoundedCornerShape(10.dp)
                                         )
                                         .clickable {
@@ -304,7 +303,7 @@ fun StampStudioScreen(
                                         Icon(
                                             imageVector = icon,
                                             contentDescription = style.displayName,
-                                            tint = if (selected) ShutterGold else Color.White.copy(alpha = 0.85f),
+                                            tint = if (selected) ShutterGold else Color.White.copy(alpha = 0.9f),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -313,7 +312,7 @@ fun StampStudioScreen(
                                         text = style.displayName,
                                         fontSize = 11.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) ShutterGold else Color.White,
+                                        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1
                                     )
                                 }
@@ -323,14 +322,14 @@ fun StampStudioScreen(
                 }
             }
 
-            // 2. Primary Address, Codes, Date & Brand Checklist Rows (IMG_4848)
+            // 2. Primary Address, Codes, Date & Brand Checklist Rows
             item {
                 Surface(
-                    color = ObsidianSurface,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                         AdvanceFieldRow(
@@ -495,7 +494,7 @@ fun StampStudioScreen(
                                         text = "Logo",
                                         style = MaterialTheme.typography.bodyLarge,
                                         fontWeight = FontWeight.Medium,
-                                        color = Color.White
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Icon(
                                         imageVector = Icons.Default.Lock,
@@ -637,21 +636,21 @@ fun StampStudioScreen(
                 }
             }
 
-            // 3. Telemetry Sensors & Environmental Metrics (IMG_4849)
+            // 3. Telemetry Sensors & Environmental Metrics
             item {
                 Surface(
-                    color = ObsidianSurface,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                         Text(
                             text = "Live Sensors & Environment",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = ShutterGold,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
                         )
 
@@ -723,11 +722,11 @@ fun StampStudioScreen(
             // 4. Collapsible Style, Typography, Color, Size & Position Section
             item {
                 Surface(
-                    color = ObsidianSurface,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Row(
@@ -738,13 +737,13 @@ fun StampStudioScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Palette, contentDescription = null, tint = ShutterGold, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "Card Style, Font, Color & Position",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                             Icon(
@@ -815,14 +814,14 @@ fun StampStudioScreen(
                                                 .background(swatch.color)
                                                 .border(
                                                     width = if (isSelected) 2.5.dp else 1.dp,
-                                                    color = if (isSelected) Color.White else ObsidianBorder,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
                                                     shape = CircleShape
                                                 )
                                                 .clickable { viewModel.updateStampConfig { it.copy(accentColor = swatch) } },
                                             contentAlignment = Alignment.Center
                                         ) {
                                             if (isSelected) {
-                                                Icon(Icons.Default.Check, contentDescription = swatch.displayName, tint = ObsidianBg, modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Default.Check, contentDescription = swatch.displayName, tint = Color(0xFF141619), modifier = Modifier.size(18.dp))
                                             }
                                         }
                                     }
@@ -930,7 +929,7 @@ private fun AdvanceFieldRow(
                 .background(if (checked) ShutterGold else Color.Transparent)
                 .border(
                     width = 1.6.dp,
-                    color = if (checked) ShutterGold else Color.White.copy(alpha = 0.38f),
+                    color = if (checked) ShutterGold else MaterialTheme.colorScheme.outline,
                     shape = CircleShape
                 ),
             contentAlignment = Alignment.Center
@@ -951,7 +950,7 @@ private fun AdvanceFieldRow(
             text = label,
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Medium,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f)
         )
 
@@ -993,13 +992,13 @@ private fun PositionGridChip(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = if (selected) ShutterGold.copy(alpha = 0.22f) else ObsidianSurfaceHigh,
+        color = if (selected) ShutterGold.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(10.dp),
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .border(
                 width = 1.dp,
-                color = if (selected) ShutterGold else ObsidianBorder,
+                color = if (selected) ShutterGold else MaterialTheme.colorScheme.outline,
                 shape = RoundedCornerShape(10.dp)
             )
             .clickable(onClick = onClick)
@@ -1014,7 +1013,7 @@ private fun PositionGridChip(
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp,
-                color = if (selected) ShutterGold else MaterialTheme.colorScheme.onSurface
+                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = position.displayName,

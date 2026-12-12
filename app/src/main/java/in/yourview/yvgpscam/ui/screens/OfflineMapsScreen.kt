@@ -60,12 +60,7 @@ import `in`.yourview.yvgpscam.data.model.GpsTelemetry
 import `in`.yourview.yvgpscam.data.model.OfflineRegionEntity
 import `in`.yourview.yvgpscam.map.RegionPickerGoogleMap
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
-import `in`.yourview.yvgpscam.ui.theme.ObsidianBg
-import `in`.yourview.yvgpscam.ui.theme.ObsidianBorder
-import `in`.yourview.yvgpscam.ui.theme.ObsidianSurface
-import `in`.yourview.yvgpscam.ui.theme.ObsidianSurfaceHigh
 import `in`.yourview.yvgpscam.ui.theme.SignalAmber
-import `in`.yourview.yvgpscam.ui.theme.TelemetryEmerald
 import `in`.yourview.yvgpscam.ui.viewmodel.CameraViewModel
 import `in`.yourview.yvgpscam.ui.viewmodel.OfflineMapsViewModel
 import java.text.SimpleDateFormat
@@ -114,7 +109,7 @@ fun OfflineMapsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianBg)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
         // Header
@@ -140,7 +135,7 @@ fun OfflineMapsScreen(
             Icon(
                 imageVector = Icons.Default.OfflinePin,
                 contentDescription = "Offline map storage",
-                tint = TelemetryEmerald,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(28.dp)
             )
         }
@@ -153,11 +148,11 @@ fun OfflineMapsScreen(
             // Storage & Offline Mode Toggle Card
             item {
                 Surface(
-                    color = ObsidianSurface,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -172,7 +167,7 @@ fun OfflineMapsScreen(
                                 Icon(
                                     Icons.Default.Storage,
                                     contentDescription = null,
-                                    tint = TelemetryEmerald,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
@@ -186,7 +181,7 @@ fun OfflineMapsScreen(
                                 text = formatBytes(uiState.diskCacheBytes) + " • ${uiState.diskTileCount} tiles",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
-                                color = TelemetryEmerald
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
 
@@ -211,7 +206,7 @@ fun OfflineMapsScreen(
                                 checked = stampConfig.offlineOnlyMapMode,
                                 onCheckedChange = { offlineViewModel.setOfflineOnlyMode(it) },
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = ObsidianBg,
+                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                                     checkedTrackColor = SignalAmber
                                 ),
                                 modifier = Modifier.testTag("offline_only_mode_switch")
@@ -224,11 +219,11 @@ fun OfflineMapsScreen(
             // Download Region Form
             item {
                 Surface(
-                    color = ObsidianSurface,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -243,7 +238,7 @@ fun OfflineMapsScreen(
                                 Icon(
                                     Icons.Default.CloudDownload,
                                     contentDescription = null,
-                                    tint = TelemetryEmerald,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
@@ -329,8 +324,8 @@ fun OfflineMapsScreen(
                                     onClick = { radiusKm = r },
                                     label = { Text("${r.toInt()} km") },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = TelemetryEmerald.copy(alpha = 0.2f),
-                                        selectedLabelColor = TelemetryEmerald
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                                        selectedLabelColor = MaterialTheme.colorScheme.primary
                                     ),
                                     modifier = Modifier.weight(1f)
                                 )
@@ -349,8 +344,8 @@ fun OfflineMapsScreen(
                             val done = uiState.downloadProgress.completedTiles
                             LinearProgressIndicator(
                                 progress = { done.toFloat() / total.toFloat() },
-                                color = TelemetryEmerald,
-                                trackColor = ObsidianSurfaceHigh,
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(8.dp)
@@ -360,7 +355,7 @@ fun OfflineMapsScreen(
                                 text = "Downloading ${uiState.downloadProgress.regionName}: $done / $total tiles",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
-                                color = TelemetryEmerald
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
 
@@ -371,7 +366,7 @@ fun OfflineMapsScreen(
                                 color = if (msg.contains("Unable") || msg.contains("failed")) {
                                     MaterialTheme.colorScheme.error
                                 } else {
-                                    TelemetryEmerald
+                                    MaterialTheme.colorScheme.primary
                                 }
                             )
                         }
@@ -389,8 +384,8 @@ fun OfflineMapsScreen(
                             },
                             enabled = parsedLat != null && parsedLon != null && !uiState.downloadProgress.isDownloading,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = TelemetryEmerald,
-                                contentColor = ObsidianBg
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -416,11 +411,11 @@ fun OfflineMapsScreen(
             if (savedRegions.isEmpty()) {
                 item {
                     Surface(
-                        color = ObsidianSurface,
+                        color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
                     ) {
                         Column(
                             modifier = Modifier.padding(20.dp),
@@ -468,11 +463,11 @@ private fun OfflineRegionCard(
         SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(region.downloadedAtMillis))
     }
     Surface(
-        color = ObsidianSurface,
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
     ) {
         Row(
             modifier = Modifier
@@ -491,7 +486,7 @@ private fun OfflineRegionCard(
                     text = "${GpsTelemetry.formatSingleCoord(region.centerLat, true)}, ${GpsTelemetry.formatSingleCoord(region.centerLon, false)}",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 11.sp,
-                    color = TelemetryEmerald
+                    color = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     text = "${region.radiusKm.toInt()}km radius • Z${region.zoomMin}-${region.zoomMax} • ${region.tileCount} tiles (${formatBytes(region.sizeBytes)})",

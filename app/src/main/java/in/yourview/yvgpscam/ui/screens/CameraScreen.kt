@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.OrientationEventListener
 import android.view.ScaleGestureDetector
 import android.view.Surface
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -488,6 +489,14 @@ fun CameraScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasAudioPermission = granted
+        if (!granted) {
+            viewModel.updateStampConfig { it.copy(recordVideoWithVoice = false) }
+            Toast.makeText(
+                context,
+                "Microphone permission required for video voice audio",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     val photoImportLauncher = rememberLauncherForActivityResult(
@@ -497,6 +506,21 @@ fun CameraScreen(
             viewModel.stampImportedPhoto(uri)
         }
     }
+
+    var showNoteDialog by remember { mutableStateOf(false) }
+    var noteDraft by remember(stampConfig.customNote) { mutableStateOf(stampConfig.customNote) }
+    var shutterFlash by remember { mutableStateOf(false) }
+    var focusReticle by remember { mutableStateOf<FocusReticleState?>(null) }
+    var focusSequence by remember { mutableIntStateOf(0) }
+    var activeRecording by remember { mutableStateOf<Recording?>(null) }
+    var activeRawVideoFile by remember { mutableStateOf<File?>(null) }
+    var activeVideoFrontCamera by remember { mutableStateOf(false) }
+    var isVideoPaused by remember { mutableStateOf(false) }
+    var isTorchEnabled by remember { mutableStateOf(false) }
+    var isBurstMode by remember { mutableStateOf(false) }
+    var exposureIndex by remember { mutableIntStateOf(0) }
+    var autoCaptureJob by remember { mutableStateOf<Job?>(null) }
+    var autoCaptureProgress by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(Unit) {
         if (!hasCameraPermission || !hasLocationPermission) {
@@ -525,27 +549,25 @@ fun CameraScreen(
                     PackageManager.PERMISSION_GRANTED
                 viewModel.onPermissionsUpdated(hasLocationPermission)
             } else if (event == Lifecycle.Event.ON_PAUSE) {
+                if (autoCaptureJob?.isActive == true) {
+                    autoCaptureJob?.cancel()
+                    autoCaptureJob = null
+                    autoCaptureProgress = 0f
+                    viewModel.setAutoCaptureState(isActive = false, count = 0, countdownSec = 0)
+                }
+                activeRecording?.let { rec ->
+                    rec.stop()
+                    activeRecording = null
+                    isVideoPaused = false
+                    viewModel.setRecordingState(isRecording = false, elapsedSeconds = 0)
+                }
+                isTorchEnabled = false
                 viewModel.onLifecyclePause()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-
-    var showNoteDialog by remember { mutableStateOf(false) }
-    var noteDraft by remember(stampConfig.customNote) { mutableStateOf(stampConfig.customNote) }
-    var shutterFlash by remember { mutableStateOf(false) }
-    var focusReticle by remember { mutableStateOf<FocusReticleState?>(null) }
-    var focusSequence by remember { mutableIntStateOf(0) }
-    var activeRecording by remember { mutableStateOf<Recording?>(null) }
-    var activeRawVideoFile by remember { mutableStateOf<File?>(null) }
-    var activeVideoFrontCamera by remember { mutableStateOf(false) }
-    var isVideoPaused by remember { mutableStateOf(false) }
-    var isTorchEnabled by remember { mutableStateOf(false) }
-    var isBurstMode by remember { mutableStateOf(false) }
-    var exposureIndex by remember { mutableIntStateOf(0) }
-    var autoCaptureJob by remember { mutableStateOf<Job?>(null) }
-    var autoCaptureProgress by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(shutterFlash) {
         if (shutterFlash) {

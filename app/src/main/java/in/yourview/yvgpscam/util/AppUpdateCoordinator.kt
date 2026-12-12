@@ -42,8 +42,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -445,92 +443,8 @@ class AppUpdateCoordinator(
             }
         }
 
-        val targetUrl = current.storeUrl?.trim().orEmpty()
-        if (targetUrl.startsWith("https://", ignoreCase = true) && targetUrl.lowercase(Locale.US).contains(".apk")) {
-            startInAppApkDownloadAndHandOff(activity, current, targetUrl)
-        } else {
-            openStoreListing(activity, current.storeUrl)
-        }
+        openStoreListing(activity, current.storeUrl)
     }
-
-    private fun startInAppApkDownloadAndHandOff(
-        activity: Activity,
-        current: AppUpdateInfoState,
-        apkUrl: String
-    ) {
-        if (current.isDownloading) return
-        _updateState.value = current.copy(
-            isDownloading = true,
-            downloadProgressPercent = 0,
-            statusDetail = "Downloading YVGPSCAM ${current.availableVersionLabel}..."
-        )
-
-        scope.launch {
-            val cachedApk = withContext(Dispatchers.IO) {
-                downloadApkWithProgress(apkUrl) { pct ->
-                    scope.launch {
-                        _updateState.value = _updateState.value?.copy(
-                            isDownloading = true,
-                            downloadProgressPercent = pct,
-                            statusDetail = if (pct != null) {
-                                "Downloading update ($pct%)..."
-                            } else {
-                                "Downloading update..."
-                            }
-                        )
-                    }
-                }
-            }
-
-            _updateState.value = _updateState.value?.copy(
-                isDownloading = false,
-                downloadProgressPercent = if (cachedApk != null) 100 else null,
-                statusDetail = "Opening installer — YVGPSCAM will reopen after update finishes."
-            )
-
-            // Compliant handoff via ACTION_VIEW (no restricted REQUEST_INSTALL_PACKAGES permission)
-            openStoreListing(activity, apkUrl)
-        }
-    }
-
-    private fun downloadApkWithProgress(
-        apkUrl: String,
-        onProgress: (Int?) -> Unit
-    ): File? = runCatching {
-        val updatesDir = File(appContext.cacheDir, "updates").apply { mkdirs() }
-        val outFile = File(updatesDir, "yvgpscam-update-preview.apk")
-        val req = Request.Builder().url(apkUrl).build()
-        httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@runCatching null
-            val body = resp.body ?: return@runCatching null
-            val totalBytes = body.contentLength()
-            var downloadedBytes = 0L
-            var lastReportedPct = -1
-
-            body.byteStream().use { input ->
-                FileOutputStream(outFile).use { output ->
-                    val buffer = ByteArray(16 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                        downloadedBytes += read
-                        if (totalBytes > 0L) {
-                            val pct = ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
-                            if (pct != lastReportedPct && (pct == 100 || pct - lastReportedPct >= 3)) {
-                                lastReportedPct = pct
-                                onProgress(pct)
-                            }
-                        } else if (lastReportedPct == -1) {
-                            lastReportedPct = 0
-                            onProgress(null)
-                        }
-                    }
-                }
-            }
-            if (outFile.exists() && outFile.length() > 0L) outFile else null
-        }
-    }.getOrNull()
 
     fun completeFlexibleUpdate() {
         if (_autoOpenAfterUpdateEnabled.value) {

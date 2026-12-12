@@ -86,12 +86,7 @@ import `in`.yourview.yvgpscam.data.model.CapturedPhotoEntity
 import `in`.yourview.yvgpscam.ui.components.findActivity
 import `in`.yourview.yvgpscam.ui.theme.AlertCoral
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
-import `in`.yourview.yvgpscam.ui.theme.ObsidianBg
-import `in`.yourview.yvgpscam.ui.theme.ObsidianBorder
-import `in`.yourview.yvgpscam.ui.theme.ObsidianSurface
-import `in`.yourview.yvgpscam.ui.theme.ObsidianSurfaceHigh
 import `in`.yourview.yvgpscam.ui.theme.SignalAmber
-import `in`.yourview.yvgpscam.ui.theme.TelemetryEmerald
 import `in`.yourview.yvgpscam.ui.viewmodel.CloudBackupsUiState
 import `in`.yourview.yvgpscam.ui.viewmodel.CloudSyncViewModel
 import kotlinx.coroutines.delay
@@ -162,17 +157,17 @@ private fun GoogleDriveSignInGate(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianBg)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .padding(20.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            color = ObsidianSurface,
+            color = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(24.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, ObsidianBorder, RoundedCornerShape(24.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp))
         ) {
             Column(
                 modifier = Modifier.padding(24.dp),
@@ -186,7 +181,7 @@ private fun GoogleDriveSignInGate(
                     modifier = Modifier
                         .size(68.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
                 )
 
                 Text(
@@ -208,20 +203,20 @@ private fun GoogleDriveSignInGate(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(ObsidianSurfaceHigh)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Lock,
                         contentDescription = null,
-                        tint = TelemetryEmerald,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = "Auto Backup & Auto Restore via Drive",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.sp,
-                        color = TelemetryEmerald
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
 
@@ -257,8 +252,8 @@ private fun GoogleDriveSignInGate(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = TelemetryEmerald,
-                        contentColor = ObsidianBg
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -267,7 +262,7 @@ private fun GoogleDriveSignInGate(
                 ) {
                     if (isLoading) {
                         CircularProgressIndicator(
-                            color = ObsidianBg,
+                            color = MaterialTheme.colorScheme.onPrimary,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(20.dp)
                         )
@@ -369,7 +364,7 @@ private fun GoogleDriveBackupDashboard(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianBg)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
         // Header with Account Info, Sync Trigger & Sign Out
@@ -392,7 +387,7 @@ private fun GoogleDriveBackupDashboard(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, ObsidianBorder, RoundedCornerShape(10.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
                 )
                 Column {
                     Text(
@@ -406,7 +401,7 @@ private fun GoogleDriveBackupDashboard(
                         text = account.email.ifBlank { "Connected to Google Drive" },
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.sp,
-                        color = TelemetryEmerald,
+                        color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -420,14 +415,14 @@ private fun GoogleDriveBackupDashboard(
                         onClick = { viewModel.refreshBackups() },
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(ObsidianSurfaceHigh)
-                            .border(1.dp, ObsidianBorder, RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
                             .testTag("drive_refresh_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Sync Google Drive now",
-                            tint = TelemetryEmerald
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -440,8 +435,8 @@ private fun GoogleDriveBackupDashboard(
                     },
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(ObsidianSurfaceHigh)
-                        .border(1.dp, ObsidianBorder, RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
                         .testTag("cloud_sign_out_button")
                 ) {
                     Icon(
@@ -461,11 +456,11 @@ private fun GoogleDriveBackupDashboard(
             if (backupsState is CloudBackupsUiState.NeedsDrivePermission) {
                 item {
                     Surface(
-                        color = ObsidianSurface,
+                        color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, TelemetryEmerald.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
@@ -475,7 +470,7 @@ private fun GoogleDriveBackupDashboard(
                             Icon(
                                 imageVector = Icons.Default.AddToDrive,
                                 contentDescription = null,
-                                tint = TelemetryEmerald,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(36.dp)
                             )
                             Text(
@@ -501,8 +496,8 @@ private fun GoogleDriveBackupDashboard(
                             Button(
                                 onClick = { requestDriveAuthorization() },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = TelemetryEmerald,
-                                    contentColor = ObsidianBg
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -520,11 +515,11 @@ private fun GoogleDriveBackupDashboard(
                 // Auto-Sync Status & Summary Card
                 item {
                     Surface(
-                        color = ObsidianSurface,
+                        color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
@@ -557,7 +552,7 @@ private fun GoogleDriveBackupDashboard(
                                         Icons.Default.Autorenew
                                     },
                                     contentDescription = null,
-                                    tint = if (isOnline) TelemetryEmerald else SignalAmber,
+                                    tint = if (isOnline) MaterialTheme.colorScheme.primary else SignalAmber,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
@@ -569,14 +564,14 @@ private fun GoogleDriveBackupDashboard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(ObsidianSurfaceHigh)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                                     .testTag("auto_sync_status_badge")
                             ) {
                                 Icon(
                                     imageVector = if (isOnline) Icons.Default.Autorenew else Icons.Default.WifiOff,
                                     contentDescription = null,
-                                    tint = if (isOnline) TelemetryEmerald else SignalAmber,
+                                    tint = if (isOnline) MaterialTheme.colorScheme.primary else SignalAmber,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
@@ -590,7 +585,7 @@ private fun GoogleDriveBackupDashboard(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isOnline) TelemetryEmerald else SignalAmber
+                                    color = if (isOnline) MaterialTheme.colorScheme.primary else SignalAmber
                                 )
                             }
 
@@ -600,14 +595,14 @@ private fun GoogleDriveBackupDashboard(
                                         text = actionState.progressLabel,
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontSize = 11.sp,
-                                        color = TelemetryEmerald
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                     LinearProgressIndicator(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(4.dp)),
-                                        color = TelemetryEmerald,
-                                        trackColor = ObsidianSurfaceHigh
+                                        color = MaterialTheme.colorScheme.primary,
+                                        trackColor = MaterialTheme.colorScheme.surfaceVariant
                                     )
                                 }
                             }
@@ -616,7 +611,7 @@ private fun GoogleDriveBackupDashboard(
                                 Text(
                                     text = msg,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = TelemetryEmerald,
+                                    color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
@@ -636,8 +631,8 @@ private fun GoogleDriveBackupDashboard(
                                     enabled = !actionState.isSyncing && isOnline && localPhotos.isNotEmpty(),
                                     onClick = { viewModel.backupAllMissing() },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = TelemetryEmerald,
-                                        contentColor = ObsidianBg
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
@@ -716,7 +711,7 @@ private fun GoogleDriveBackupDashboard(
                                     .padding(32.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator(color = TelemetryEmerald)
+                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
@@ -724,7 +719,7 @@ private fun GoogleDriveBackupDashboard(
                     is CloudBackupsUiState.Error -> {
                         item {
                             Surface(
-                                color = ObsidianSurface,
+                                color = MaterialTheme.colorScheme.surface,
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -754,11 +749,11 @@ private fun GoogleDriveBackupDashboard(
                         if (state.backups.isEmpty()) {
                             item {
                                 Surface(
-                                    color = ObsidianSurface,
+                                    color = MaterialTheme.colorScheme.surface,
                                     shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(20.dp),
@@ -817,7 +812,7 @@ private fun PendingLocalPhotoCard(
     onUpload: () -> Unit
 ) {
     Surface(
-        color = ObsidianSurface,
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -837,7 +832,7 @@ private fun PendingLocalPhotoCard(
                 modifier = Modifier
                     .size(52.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(ObsidianSurfaceHigh)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -893,11 +888,11 @@ private fun DriveBackupItemCard(
     }
 
     Surface(
-        color = ObsidianSurface,
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
             .testTag("cloud_backup_card_${backup.driveFileId}")
     ) {
         Row(
@@ -911,7 +906,7 @@ private fun DriveBackupItemCard(
                 modifier = Modifier
                     .size(68.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(ObsidianSurfaceHigh),
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
                 if (thumbRequest != null) {
@@ -922,7 +917,7 @@ private fun DriveBackupItemCard(
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    Icon(Icons.Default.AddToDrive, contentDescription = null, tint = TelemetryEmerald)
+                    Icon(Icons.Default.AddToDrive, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 }
             }
 
@@ -951,14 +946,14 @@ private fun DriveBackupItemCard(
                         Icon(
                             imageVector = Icons.Default.GpsFixed,
                             contentDescription = null,
-                            tint = TelemetryEmerald,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(12.dp)
                         )
                         Text(
                             text = String.format(Locale.US, "%.5f, %.5f", lat, lon),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 10.5.sp,
-                            color = TelemetryEmerald
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -974,14 +969,14 @@ private fun DriveBackupItemCard(
                     Icon(
                         imageVector = if (isOnDevice) Icons.Default.CheckCircle else Icons.Default.CloudDownload,
                         contentDescription = null,
-                        tint = if (isOnDevice) TelemetryEmerald else SignalAmber,
+                        tint = if (isOnDevice) MaterialTheme.colorScheme.primary else SignalAmber,
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
                         text = if (isOnDevice) "Synced on device" else "Drive only",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 10.sp,
-                        color = if (isOnDevice) TelemetryEmerald else SignalAmber
+                        color = if (isOnDevice) MaterialTheme.colorScheme.primary else SignalAmber
                     )
                 }
             }
@@ -996,7 +991,7 @@ private fun DriveBackupItemCard(
                         Icon(
                             imageVector = Icons.Default.CloudDownload,
                             contentDescription = "Restore to device",
-                            tint = TelemetryEmerald
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
