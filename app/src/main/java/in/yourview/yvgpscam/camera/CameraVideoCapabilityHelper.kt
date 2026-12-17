@@ -244,7 +244,7 @@ object CameraVideoCapabilityHelper {
         bitrate: Int
     ): Boolean {
         val cleanMime = mediaType?.trim()?.takeIf { it.isNotEmpty() } ?: return false
-        if (width <= 0 || height <= 0 || frameRate <= 0) return false
+        if (width <= 0 || height <= 0 || frameRate <= 0 || bitrate <= 0) return false
         val codecList = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS) }.getOrNull()
             ?: return false
 
@@ -259,7 +259,7 @@ object CameraVideoCapabilityHelper {
             val rateOk = runCatching {
                 vCaps.areSizeAndRateSupported(width, height, frameRate.toDouble())
             }.getOrDefault(false)
-            val bitrateOk = bitrate <= 0 || vCaps.bitrateRange.contains(bitrate)
+            val bitrateOk = vCaps.bitrateRange.contains(bitrate)
             alignedW && alignedH && rateOk && bitrateOk
         }
     }

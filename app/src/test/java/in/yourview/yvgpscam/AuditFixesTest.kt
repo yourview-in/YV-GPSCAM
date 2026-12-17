@@ -817,6 +817,7 @@ class AuditFixesTest {
         assertFalse(helper.isVideoEncoderSupported(null, 1280, 720, 30, 4_000_000))
         assertFalse(helper.isVideoEncoderSupported("video/avc", 0, 720, 30, 4_000_000))
         assertFalse(helper.isVideoEncoderSupported("video/avc", 1280, 720, 0, 4_000_000))
+        assertFalse(helper.isVideoEncoderSupported("video/avc", 1280, 720, 30, 0))
 
         // QualitySelector builds cleanly for every VideoQualityLevel including SD-only hardware
         `in`.yourview.yvgpscam.data.model.VideoQualityLevel.entries.forEach { level ->
