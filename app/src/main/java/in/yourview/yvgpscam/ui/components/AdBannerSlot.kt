@@ -1,5 +1,9 @@
 package `in`.yourview.yvgpscam.ui.components
 
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -119,46 +124,72 @@ fun AdBannerSlot(
                 contentAlignment = Alignment.Center
             ) {
                 if (!isInspectionMode && adaptiveSize != null && isAdsSdkReady) {
-                    var adViewRef by remember(placementId, availableWidthDp) { mutableStateOf<AdView?>(null) }
+                    key(placementId, availableWidthDp) {
+                        var adViewRef by remember { mutableStateOf<AdView?>(null) }
+                        var disposed by remember { mutableStateOf(false) }
+                        val retryHandler = remember { Handler(Looper.getMainLooper()) }
 
-                    DisposableEffect(lifecycleOwner, placementId, availableWidthDp) {
-                        val observer = LifecycleEventObserver { _, event ->
-                            when (event) {
-                                Lifecycle.Event.ON_RESUME -> runCatching { adViewRef?.resume() }
-                                Lifecycle.Event.ON_PAUSE -> runCatching { adViewRef?.pause() }
-                                else -> Unit
-                            }
-                        }
-                        lifecycleOwner.lifecycle.addObserver(observer)
-                        onDispose {
-                            lifecycleOwner.lifecycle.removeObserver(observer)
-                            runCatching { adViewRef?.destroy() }
-                            adViewRef = null
-                        }
-                    }
-
-                    AndroidView(
-                        factory = { ctx ->
-                            val viewContext = ctx.findActivity() ?: hostContext
-                            runCatching {
-                                AdView(viewContext).apply {
-                                    setAdSize(adaptiveSize)
-                                    adUnitId = AdSlotConfig.BANNER_AD_UNIT_ID
-                                    adListener = object : AdListener() {
-                                        override fun onAdFailedToLoad(error: LoadAdError) {
-                                            // Keep reserved space stable to prevent UI jumps or overlap
-                                        }
-                                    }
-                                    loadAd(AdRequest.Builder().build())
-                                }.also { created ->
-                                    adViewRef = created
+                        DisposableEffect(lifecycleOwner) {
+                            disposed = false
+                            val observer = LifecycleEventObserver { _, event ->
+                                when (event) {
+                                    Lifecycle.Event.ON_RESUME -> runCatching { adViewRef?.resume() }
+                                    Lifecycle.Event.ON_PAUSE -> runCatching { adViewRef?.pause() }
+                                    else -> Unit
                                 }
-                            }.getOrElse {
-                                android.view.View(viewContext)
                             }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                            lifecycleOwner.lifecycle.addObserver(observer)
+                            onDispose {
+                                disposed = true
+                                retryHandler.removeCallbacksAndMessages(null)
+                                lifecycleOwner.lifecycle.removeObserver(observer)
+                                runCatching { adViewRef?.destroy() }
+                                adViewRef = null
+                            }
+                        }
+
+                        AndroidView(
+                            factory = { ctx ->
+                                val viewContext = ctx.findActivity() ?: hostContext
+                                runCatching {
+                                    var retryAttempts = 0
+                                    AdView(viewContext).apply {
+                                        layoutParams = ViewGroup.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.WRAP_CONTENT
+                                        )
+                                        setAdSize(adaptiveSize)
+                                        adUnitId = AdSlotConfig.BANNER_AD_UNIT_ID
+                                        adListener = object : AdListener() {
+                                            override fun onAdFailedToLoad(error: LoadAdError) {
+                                                Log.w(
+                                                    "AdBannerSlot",
+                                                    "Banner ($placementId) load failed code=${error.code}: ${error.message}"
+                                                )
+                                                if (!disposed && retryAttempts < 3) {
+                                                    retryAttempts += 1
+                                                    val delayMs = retryAttempts * 15_000L
+                                                    retryHandler.postDelayed({
+                                                        if (!disposed && adViewRef === this@apply) {
+                                                            runCatching {
+                                                                loadAd(AdRequest.Builder().build())
+                                                            }
+                                                        }
+                                                    }, delayMs)
+                                                }
+                                            }
+                                        }
+                                        loadAd(AdRequest.Builder().build())
+                                    }.also { created ->
+                                        adViewRef = created
+                                    }
+                                }.getOrElse {
+                                    android.view.View(viewContext)
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
         }
