@@ -50,7 +50,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -74,6 +75,12 @@ android {
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
+  }
+  bundle {
+    language {
+      // Keep all supported languages (en, hi, te, es, fr) in base AAB for runtime switching
+      enableSplit = false
+    }
   }
 }
 
@@ -136,6 +143,7 @@ dependencies {
   implementation(libs.play.services.auth)
   implementation(libs.play.services.location)
   implementation(libs.play.services.maps)
+  implementation(libs.play.services.ads)
   implementation(libs.zxing.core)
   implementation(libs.androidx.media3.transformer)
   implementation(libs.androidx.media3.effect)

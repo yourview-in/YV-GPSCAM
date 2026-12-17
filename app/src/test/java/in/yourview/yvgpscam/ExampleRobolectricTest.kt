@@ -719,8 +719,12 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `custom filename ordering manual locations settings persistence and hidden ads work properly`(): Unit = runBlocking {
-        assertFalse(`in`.yourview.yvgpscam.ui.components.AdSlotConfig.AD_SLOT_ENABLED)
+    fun `custom filename ordering manual locations settings persistence and adaptive banner config work properly`(): Unit = runBlocking {
+        assertTrue(`in`.yourview.yvgpscam.ui.components.AdSlotConfig.AD_SLOT_ENABLED)
+        assertEquals(
+            "ca-app-pub-3553150965996503/6417610129",
+            `in`.yourview.yvgpscam.ui.components.AdSlotConfig.BANNER_AD_UNIT_ID
+        )
 
         val telemetry = GpsTelemetry(
             latitude = 17.385044,

@@ -2,13 +2,17 @@ package `in`.yourview.yvgpscam
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
 import `in`.yourview.yvgpscam.camera.MediaStoreSaver
@@ -474,11 +478,291 @@ class AuditFixesTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("welcome_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("ad_banner_slot_welcome_app_open").assertIsDisplayed()
+        val continueRect = composeRule.onNodeWithTag("welcome_continue_button").fetchSemanticsNode().boundsInRoot
+        val welcomeBannerRect = composeRule.onNodeWithTag("ad_banner_slot_welcome_app_open").fetchSemanticsNode().boundsInRoot
+        assertTrue("Expected positive banner height", welcomeBannerRect.height > 0f)
+        assertTrue(
+            "Expected Enter Camera button (${continueRect.bottom}) above Welcome banner (${welcomeBannerRect.top})",
+            continueRect.bottom <= welcomeBannerRect.top + 1f
+        )
         composeRule.onNodeWithText("YVGPSCAM").assertIsDisplayed()
         composeRule.onNodeWithText("12 Stamp Templates", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("welcome_continue_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertTrue("Expected WelcomeScreen Enter Camera button to invoke onFinished", finishedCount >= 1)
+    }
+
+    @Test
+    fun `AdMob configuration enforces exact unit IDs and reduced-frequency skippable pacing`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val appInfo = context.packageManager.getApplicationInfo(
+            context.packageName,
+            android.content.pm.PackageManager.GET_META_DATA
+        )
+        assertEquals(
+            "ca-app-pub-3553150965996503~9893820703",
+            appInfo.metaData?.getString("com.google.android.gms.ads.APPLICATION_ID")
+        )
+        assertEquals(
+            "ca-app-pub-3553150965996503~9893820703",
+            `in`.yourview.yvgpscam.ads.AppAdManager.ADMOB_APP_ID
+        )
+        assertEquals(
+            "ca-app-pub-3553150965996503/6417610129",
+            `in`.yourview.yvgpscam.ads.AppAdManager.BANNER_AD_UNIT_ID
+        )
+        assertEquals(
+            "ca-app-pub-3553150965996503/4912956760",
+            `in`.yourview.yvgpscam.ads.AppAdManager.INTERSTITIAL_AD_UNIT_ID
+        )
+        assertEquals(
+            "ca-app-pub-3553150965996503/4912956760",
+            `in`.yourview.yvgpscam.ads.AppAdManager.SKIPPABLE_FULLSCREEN_AD_UNIT_ID
+        )
+
+        val manager = `in`.yourview.yvgpscam.ads.AppAdManager
+        val t0 = 10_000L
+        manager.resetStateForTests(startTimeMs = t0)
+
+        // Within 60s cold-start grace: never show even with multiple transitions
+        assertFalse(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 15_000L))
+        assertFalse(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 30_000L))
+        assertFalse(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 45_000L))
+
+        // After cold-start grace with >= 3 completed transitions: eligible once
+        assertTrue(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 65_000L))
+        manager.markFullscreenShown(nowMs = t0 + 65_000L)
+
+        // During 4-minute cooldown: suppressed regardless of transition count
+        assertFalse(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 120_000L))
+        assertFalse(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 180_000L))
+        assertFalse(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 290_000L))
+
+        // After 4-minute cooldown completes AND transitions threshold reached: eligible again
+        assertTrue(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 310_000L))
+        manager.resetStateForTests()
+    }
+
+    @Test
+    fun `LocationsScreen, OfflineMapsScreen, and CloudSyncScreen reserve banner space without button overlap`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val container = YvGpsCamContainer(context)
+        val cameraVm = CameraViewModel(
+            locationManager = container.locationTelemetryManager,
+            stampPrefs = container.stampPreferencesRepository,
+            photoRepository = container.photoRepository,
+            miniMapRenderer = container.miniMapTileRenderer,
+            mediaStoreSaver = container.mediaStoreSaver
+        )
+        val offlineVm = OfflineMapsViewModel(
+            offlineMapRepository = container.offlineMapRepository,
+            stampPrefs = container.stampPreferencesRepository
+        )
+
+        val activeTab = androidx.compose.runtime.mutableIntStateOf(0)
+        composeRule.setContent {
+            YvGpsCamTheme {
+                when (activeTab.intValue) {
+                    0 -> `in`.yourview.yvgpscam.ui.screens.LocationsScreen(
+                        viewModel = cameraVm,
+                        onBack = {},
+                        onOpenOfflineMaps = {},
+                        onOpenInAppMap = { _, _ -> }
+                    )
+                    1 -> OfflineMapsScreen(
+                        offlineViewModel = offlineVm,
+                        cameraViewModel = cameraVm
+                    )
+                    else -> CloudSyncRouteScreen(
+                        photoRepository = container.photoRepository,
+                        autoSyncCoordinator = container.autoSyncCoordinator,
+                        accountStore = container.googleDriveAccountStore,
+                        onOpenCamera = {}
+                    )
+                }
+            }
+        }
+
+        // 1. LocationsScreen: FAB must sit strictly above AdBannerSlot
+        composeRule.waitForIdle()
+        val fabRect = composeRule.onNodeWithTag("add_manual_location_fab").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val locBannerRect = composeRule.onNodeWithTag("ad_banner_slot_locations").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Locations banner must have positive height", locBannerRect.height > 0f)
+        assertTrue(
+            "Expected Locations FAB bottom (${fabRect.bottom}) above banner top (${locBannerRect.top})",
+            fabRect.bottom <= locBannerRect.top + 1f
+        )
+
+        // 2. OfflineMapsScreen: banner docked at bottom
+        activeTab.intValue = 1
+        composeRule.waitForIdle()
+        val offlineBannerRect = composeRule.onNodeWithTag("ad_banner_slot_offline_maps").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("OfflineMaps banner must have positive height", offlineBannerRect.height > 0f)
+
+        // 3. CloudSyncScreen: Sign-in button above AdBannerSlot
+        activeTab.intValue = 2
+        composeRule.waitForIdle()
+        val signInRect = composeRule.onNodeWithTag("google_sign_in_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val cloudBannerRect = composeRule.onNodeWithTag("ad_banner_slot_cloud_sync").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("CloudSync banner must have positive height", cloudBannerRect.height > 0f)
+        assertTrue(
+            "Expected Google Sign-In button bottom (${signInRect.bottom}) above banner top (${cloudBannerRect.top})",
+            signInRect.bottom <= cloudBannerRect.top + 1f
+        )
+    }
+
+    @Test
+    fun `Play release audit verifies multi-locale completeness, Play-safe permissions, and API 24 scheduler safety`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        // 1. All 5 supported locales must provide localized camera status & welcome strings
+        val activity = Robolectric.buildActivity(MainActivity::class.java).create().get()
+        val localeTags = listOf("English", "Hindi", "Telugu", "Spanish", "French")
+        val enWelcome = LocaleHelper.applyLocaleToContext(activity, "English")
+            .getString(R.string.welcome_continue_button)
+        localeTags.drop(1).forEach { lang ->
+            val localizedCtx = LocaleHelper.applyLocaleToContext(activity, lang)
+            val buttonText = localizedCtx.getString(R.string.welcome_continue_button)
+            val offlineText = localizedCtx.getString(R.string.camera_status_offline_mode)
+            assertTrue("Missing welcome_continue_button translation for $lang", buttonText.isNotBlank() && buttonText != enWelcome)
+            assertTrue("Missing camera_status_offline_mode translation for $lang", offlineText.isNotBlank())
+        }
+        LocaleHelper.applyLocaleToContext(activity, "English")
+
+        // 2. Manifest permissions must exclude Play-prohibited broad storage/background location/install permissions
+        val pkgInfo = context.packageManager.getPackageInfo(
+            context.packageName,
+            android.content.pm.PackageManager.GET_PERMISSIONS
+        )
+        val requested = pkgInfo.requestedPermissions?.toSet().orEmpty()
+        val prohibitedPermissions = listOf(
+            "android.permission.READ_EXTERNAL_STORAGE",
+            "android.permission.WRITE_EXTERNAL_STORAGE",
+            "android.permission.READ_MEDIA_IMAGES",
+            "android.permission.READ_MEDIA_VIDEO",
+            "android.permission.ACCESS_BACKGROUND_LOCATION",
+            "android.permission.REQUEST_INSTALL_PACKAGES",
+            "android.permission.QUERY_ALL_PACKAGES",
+            "android.permission.SYSTEM_ALERT_WINDOW"
+        )
+        prohibitedPermissions.forEach { perm ->
+            assertFalse("Prohibited Play permission declared: $perm", perm in requested)
+        }
+
+        // 3. AppUpdateCoordinator schedules periodic update checks without throwing on minSdk 24
+        val coordinator = `in`.yourview.yvgpscam.util.AppUpdateCoordinator(context)
+        coordinator.schedulePeriodicUpdateChecks()
+        coordinator.cancelPeriodicUpdateChecks()
+    }
+
+    @Test
+    fun `ProShutterButton captures photo on tap and records video on long press with release or slide lock`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val container = YvGpsCamContainer(context)
+        val cameraVm = CameraViewModel(
+            locationManager = container.locationTelemetryManager,
+            stampPrefs = container.stampPreferencesRepository,
+            photoRepository = container.photoRepository,
+            miniMapRenderer = container.miniMapTileRenderer,
+            mediaStoreSaver = container.mediaStoreSaver
+        )
+
+        var tapCount = 0
+        var startVideoCount = 0
+        var stopVideoCount = 0
+        var lockVideoCount = 0
+
+        composeRule.setContent {
+            val hud = cameraVm.hudState.collectAsStateWithLifecycle().value
+            YvGpsCamTheme {
+                `in`.yourview.yvgpscam.ui.screens.ProShutterButton(
+                    hasCameraPermission = true,
+                    captureMode = hud.captureMode,
+                    isCapturing = hud.isCapturing,
+                    isRecordingVideo = hud.isRecordingVideo,
+                    isQuickVideoLocked = hud.isQuickVideoLocked,
+                    isAutoCapturing = hud.isAutoCapturing,
+                    isBurstMode = false,
+                    countdownRemaining = 0,
+                    autoCaptureProgress = 0f,
+                    outerSize = 72.dp,
+                    innerSize = 64.dp,
+                    iconSize = 26.dp,
+                    onTapShutter = {
+                        if (hud.isRecordingVideo) {
+                            stopVideoCount++
+                            cameraVm.setRecordingState(isRecording = false)
+                        } else {
+                            tapCount++
+                        }
+                    },
+                    onStartLongPressVideo = {
+                        startVideoCount++
+                        cameraVm.setRecordingState(isRecording = true, isQuickHold = true)
+                    },
+                    onStopLongPressVideo = {
+                        stopVideoCount++
+                        cameraVm.setRecordingState(isRecording = false)
+                    },
+                    onLockQuickVideo = {
+                        lockVideoCount++
+                        cameraVm.lockQuickVideoRecording()
+                    }
+                )
+            }
+        }
+
+        // 1. Quick tap in PHOTO mode captures photo, NOT video
+        composeRule.onNodeWithTag("capture_shutter_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, tapCount)
+        assertEquals(0, startVideoCount)
+        assertFalse(cameraVm.hudState.value.isRecordingVideo)
+
+        // 2. Long-press in PHOTO mode starts video recording, and releasing stops & saves it
+        composeRule.onNodeWithTag("capture_shutter_button").performTouchInput {
+            down(center)
+        }
+        composeRule.mainClock.advanceTimeBy(650L)
+        composeRule.waitForIdle()
+        assertEquals(1, startVideoCount)
+        assertTrue(cameraVm.hudState.value.isRecordingVideo)
+        assertTrue(cameraVm.hudState.value.isQuickVideoHold)
+        assertFalse(cameraVm.hudState.value.isQuickVideoLocked)
+
+        composeRule.onNodeWithTag("capture_shutter_button").performTouchInput {
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, stopVideoCount)
+        assertFalse(cameraVm.hudState.value.isRecordingVideo)
+        assertEquals(1, tapCount)
+
+        // 3. Long-press + slide left locks recording hands-free so lifting keeps recording until tapped
+        composeRule.onNodeWithTag("capture_shutter_button").performTouchInput {
+            down(center)
+        }
+        composeRule.mainClock.advanceTimeBy(650L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("capture_shutter_button").performTouchInput {
+            moveBy(Offset(-240f, 0f))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(2, startVideoCount)
+        assertEquals(1, lockVideoCount)
+        assertTrue(cameraVm.hudState.value.isRecordingVideo)
+        assertTrue(cameraVm.hudState.value.isQuickVideoLocked)
+        assertEquals(1, stopVideoCount)
+
+        // 4. Tapping Stop button finishes locked video cleanly
+        composeRule.onNodeWithTag("capture_shutter_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, stopVideoCount)
+        assertFalse(cameraVm.hudState.value.isRecordingVideo)
+        assertFalse(cameraVm.hudState.value.isQuickVideoHold)
+        assertFalse(cameraVm.hudState.value.isQuickVideoLocked)
     }
 
     private fun sampleTelemetry() = GpsTelemetry(

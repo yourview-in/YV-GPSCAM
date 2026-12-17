@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
@@ -71,6 +72,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import `in`.yourview.yvgpscam.ads.AppAdManager
 import `in`.yourview.yvgpscam.di.YvGpsCamContainer
 import `in`.yourview.yvgpscam.ui.components.AppUpdateDialog
 import `in`.yourview.yvgpscam.ui.components.SystemBarsImmersiveEffect
@@ -117,7 +119,7 @@ import kotlinx.serialization.Serializable
 
 private data class TopLevelDestination(
     val route: Any,
-    @StringRes val labelResId: Int,
+    @param:StringRes val labelResId: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String
@@ -147,6 +149,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         applyAppImmersiveFullScreen(window, immersive = true, isDarkTheme = currentIsDarkTheme)
         val container = YvGpsCamContainer(applicationContext)
+        AppAdManager.initialize(applicationContext)
         container.autoSyncCoordinator.start()
         container.appUpdateCoordinator.schedulePeriodicUpdateChecks()
         val openedFromUpdateNotification =
@@ -361,12 +364,25 @@ private fun YvGpsCamApp(
         currentDestination?.hasRoute<TemplatePickerRoute>() == true
 
     fun navigateTopLevel(route: Any) {
+        val leavingSecondaryTab = currentDestination != null &&
+            !currentDestination.hasRoute<CameraRoute>() &&
+            when (route) {
+                is CameraRoute -> !currentDestination.hasRoute<CameraRoute>()
+                is GalleryRoute -> !currentDestination.hasRoute<GalleryRoute>()
+                is TemplatePickerRoute -> !currentDestination.hasRoute<TemplatePickerRoute>()
+                is OfflineMapsRoute -> !currentDestination.hasRoute<OfflineMapsRoute>()
+                is CloudSyncRoute -> !currentDestination.hasRoute<CloudSyncRoute>()
+                else -> false
+            }
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
             }
             launchSingleTop = true
             restoreState = true
+        }
+        if (leavingSecondaryTab) {
+            AppAdManager.recordTransitionAndMaybeShow(hostActivity)
         }
     }
 
@@ -473,7 +489,9 @@ private fun YvGpsCamApp(
                     NavHost(
                         navController = navController,
                         startDestination = CameraRoute,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(if (useNavRail && !isFullHeightSubScreen) Modifier.navigationBarsPadding() else Modifier)
                     ) {
                         composable<CameraRoute> {
                             CameraScreen(
@@ -513,20 +531,29 @@ private fun YvGpsCamApp(
                         composable<TemplatePickerRoute> {
                             TemplatePickerScreen(
                                 viewModel = cameraViewModel,
-                                onBack = { navController.popBackStack() },
+                                onBack = {
+                                    navController.popBackStack()
+                                    AppAdManager.recordTransitionAndMaybeShow(hostActivity)
+                                },
                                 onCustomizeAdvance = { navController.navigate(StampStudioRoute) }
                             )
                         }
                         composable<StampStudioRoute> {
                             StampStudioScreen(
                                 viewModel = cameraViewModel,
-                                onBack = { navController.popBackStack() }
+                                onBack = {
+                                    navController.popBackStack()
+                                    AppAdManager.recordTransitionAndMaybeShow(hostActivity)
+                                }
                             )
                         }
                         composable<LocationsRoute> {
                             LocationsScreen(
                                 viewModel = cameraViewModel,
-                                onBack = { navController.popBackStack() },
+                                onBack = {
+                                    navController.popBackStack()
+                                    AppAdManager.recordTransitionAndMaybeShow(hostActivity)
+                                },
                                 onOpenOfflineMaps = { navigateTopLevel(OfflineMapsRoute) },
                                 onOpenInAppMap = { lat, lon ->
                                     navController.navigate(ImageOnMapRoute(focusLat = lat, focusLon = lon))
@@ -536,7 +563,10 @@ private fun YvGpsCamApp(
                         composable<SettingsRoute> {
                             SettingsScreen(
                                 viewModel = cameraViewModel,
-                                onBack = { navController.popBackStack() },
+                                onBack = {
+                                    navController.popBackStack()
+                                    AppAdManager.recordTransitionAndMaybeShow(hostActivity)
+                                },
                                 onOpenPdfReport = { navController.navigate(PdfReportRoute()) },
                                 onOpenImageOnMap = { navController.navigate(ImageOnMapRoute()) },
                                 onOpenOfflineMaps = { navigateTopLevel(OfflineMapsRoute) },
@@ -577,7 +607,10 @@ private fun YvGpsCamApp(
                                 focusPhotoId = route.focusPhotoId,
                                 focusLat = route.focusLat,
                                 focusLon = route.focusLon,
-                                onBack = { navController.popBackStack() },
+                                onBack = {
+                                    navController.popBackStack()
+                                    AppAdManager.recordTransitionAndMaybeShow(hostActivity)
+                                },
                                 onInspectPhoto = { photoId ->
                                     navController.navigate(PhotoDetailRoute(photoId))
                                 }
@@ -595,13 +628,19 @@ private fun YvGpsCamApp(
                                 galleryViewModel = galleryViewModel,
                                 cameraViewModel = cameraViewModel,
                                 initialSelectedPhotoIds = initialIds,
-                                onBack = { navController.popBackStack() }
+                                onBack = {
+                                    navController.popBackStack()
+                                    AppAdManager.recordTransitionAndMaybeShow(hostActivity)
+                                }
                             )
                         }
                         composable<FileNameRoute> {
                             FileNameScreen(
                                 viewModel = cameraViewModel,
-                                onBack = { navController.popBackStack() }
+                                onBack = {
+                                    navController.popBackStack()
+                                    AppAdManager.recordTransitionAndMaybeShow(hostActivity)
+                                }
                             )
                         }
                         composable<OfflineMapsRoute> {
@@ -624,7 +663,10 @@ private fun YvGpsCamApp(
                                 photoId = route.photoId,
                                 galleryViewModel = galleryViewModel,
                                 offlineOnlyMapMode = stampConfig.offlineOnlyMapMode,
-                                onBack = { navController.popBackStack() },
+                                onBack = {
+                                    navController.popBackStack()
+                                    AppAdManager.recordTransitionAndMaybeShow(hostActivity)
+                                },
                                 onOpenInAppMap = { targetPhotoId ->
                                     navController.navigate(ImageOnMapRoute(focusPhotoId = targetPhotoId))
                                 }

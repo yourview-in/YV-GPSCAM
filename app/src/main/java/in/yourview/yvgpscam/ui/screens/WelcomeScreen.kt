@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -22,8 +23,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.filled.Explore
@@ -59,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import `in`.yourview.yvgpscam.R
 import `in`.yourview.yvgpscam.data.model.StampLayoutTemplate
+import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
 import `in`.yourview.yvgpscam.ui.theme.ShutterGold
 import `in`.yourview.yvgpscam.ui.theme.SpaceGroteskFontFamily
@@ -122,52 +126,67 @@ fun WelcomeScreen(
         )
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(backgroundBrush)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 20.dp)
             .testTag("welcome_screen")
     ) {
-        // Subtle centered atmospheric glow behind emblem
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
-                .align(Alignment.Center)
-                .size(280.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        listOf(
-                            ShutterGold.copy(alpha = if (isLightTheme) 0.14f else 0.16f),
-                            TelemetryEmerald.copy(alpha = if (isLightTheme) 0.06f else 0.08f),
-                            Color.Transparent
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            val isCompactHeight = maxHeight < 440.dp
+            val emblemSize = if (isCompactHeight) 76.dp else 136.dp
+            val emblemCorner = if (isCompactHeight) 20.dp else 34.dp
+            val glowSize = if (isCompactHeight) 180.dp else 280.dp
+            val sectionGap = if (isCompactHeight) 8.dp else 16.dp
+
+            // Subtle centered atmospheric glow behind emblem
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(glowSize)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(
+                                ShutterGold.copy(alpha = if (isLightTheme) 0.14f else 0.16f),
+                                TelemetryEmerald.copy(alpha = if (isLightTheme) 0.06f else 0.08f),
+                                Color.Transparent
+                            )
                         )
                     )
-                )
-        )
+            )
 
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .widthIn(max = 460.dp)
-                .fillMaxWidth()
-                .alpha(entranceAlpha.value),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        horizontal = if (isCompactHeight) 16.dp else 24.dp,
+                        vertical = if (isCompactHeight) 6.dp else 12.dp
+                    )
+                    .alpha(entranceAlpha.value),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(sectionGap)
+            ) {
             // Original YVGPSCAM Aperture Emblem with YV Watermark
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .scale(emblemScale.value)
-                    .size(136.dp)
-                    .clip(RoundedCornerShape(34.dp))
+                    .size(emblemSize)
+                    .clip(RoundedCornerShape(emblemCorner))
                     .border(
                         width = 1.6.dp,
                         color = ShutterGold.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(34.dp)
+                        shape = RoundedCornerShape(emblemCorner)
                     )
             ) {
                 Image(
@@ -180,13 +199,13 @@ fun WelcomeScreen(
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 2.dp else 6.dp)
             ) {
                 Text(
                     text = stringResource(R.string.welcome_title),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 30.sp,
+                    fontSize = if (isCompactHeight) 22.sp else 30.sp,
                     letterSpacing = 2.5.sp,
                     color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Center
@@ -201,8 +220,8 @@ fun WelcomeScreen(
             }
 
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 WelcomeFeaturePill(
@@ -222,7 +241,9 @@ fun WelcomeScreen(
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
+            if (!isCompactHeight) {
+                Spacer(Modifier.height(8.dp))
+            }
 
             // Smooth Loading Progress Card
             Surface(
@@ -235,8 +256,11 @@ fun WelcomeScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(
+                            horizontal = 14.dp,
+                            vertical = if (isCompactHeight) 9.dp else 14.dp
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -293,17 +317,22 @@ fun WelcomeScreen(
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
+                }
             }
         }
 
-        Text(
-            text = stringResource(R.string.welcome_brand_footer),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 6.dp)
-        )
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = stringResource(R.string.welcome_brand_footer),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+            AdBannerSlot(placementId = "welcome_app_open")
+        }
     }
 }
 

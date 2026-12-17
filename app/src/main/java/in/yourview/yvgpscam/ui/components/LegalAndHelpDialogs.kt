@@ -81,9 +81,12 @@ fun PrivacyPolicyDialog(
             "6. Optional Google Drive Backup" to
                 "• Cloud backup is completely optional. If you sign in with Google, YVGPSCAM uses Credential Manager and Drive file scope (drive.file) to back up and restore only your captured app photos inside your personal YVGPSCam Drive folder.\n" +
                 "• You may disconnect your account or delete Drive backups at any time from the Drive tab.",
-            "7. Notifications & App Updates" to
+            "7. Advertising (Google AdMob)" to
+                "• To keep GPS Camera ($APP_TAG) accessible, non-intrusive anchored adaptive banner ads and calm, reduced-frequency interstitial ads are served through Google AdMob.\n" +
+                "• Google AdMob may process your device advertising ID, coarse IP/network signals, and ad interaction metrics in accordance with Google's advertising privacy policies. Banner placement automatically reserves dedicated space and never blocks camera controls.",
+            "8. Notifications & App Updates" to
                 "• Notification permission (POST_NOTIFICATIONS on Android 13+) is optional and used only for new version alerts if enabled in Settings.",
-            "8. Your Rights & Contact" to
+            "9. Your Rights & Contact" to
                 "You control your local captures, EXIF stamps, and optional Google Drive backups at all times. For privacy inquiries or support requests, contact $BRAND_NAME at $SUPPORT_EMAIL or visit yourview.in."
         ),
         dialogTag = "privacy_policy_dialog",
@@ -133,7 +136,7 @@ fun HelpAndSupportDialog(
         icon = Icons.AutoMirrored.Filled.HelpOutline,
         sections = listOf(
             "Camera & Quick Tools" to
-                "• Capture Photo / Video: Tap the shutter button, or switch modes (PHOTO, VIDEO, AUTO CAP, REPORTS). Tap the top-bar tools for Grid, Timer, Full View, Burst, Torch, Horizon Level, Mirror, Voice audio, and Offline mode.\n" +
+                "• Capture Photo / Long-Press Video: Tap the shutter button to capture a photo, or press and hold the shutter button to record video immediately (slide left to lock hands-free, or release to save). Switch modes (PHOTO, VIDEO, AUTO CAP, REPORTS) or use the top-bar tools for Grid, Timer, Full View, Burst, Torch, Horizon Level, Mirror, Voice audio, and Offline mode.\n" +
                 "• Stamp Existing Photo: Tap Stamp Photo (or the gallery import icon) to stamp any photo from Android's Photo Picker with live or manual GPS telemetry.",
             "Templates & Stamp Studio" to
                 "• Open Templates -> Advance Template to toggle Short/Full Address, Country Flag, Lat/Long format, Plus Code, Date/Time format, Time Zone, Sequence Number, Note/Hashtag, Surveyor Name, Weather, Wind/Compass, Altitude, Magnetic Field, Pressure, and Accuracy.\n" +

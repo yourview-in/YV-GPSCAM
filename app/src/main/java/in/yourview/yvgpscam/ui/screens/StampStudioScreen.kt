@@ -895,9 +895,7 @@ fun StampStudioScreen(
 
         AdBannerSlot(
             placementId = "advance_template",
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

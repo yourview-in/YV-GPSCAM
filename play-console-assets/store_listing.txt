@@ -1,0 +1,27 @@
+App Name (25 / 30 chars):
+YVGPSCAM - GPS Map Camera
+
+Short Description (75 / 80 chars):
+Capture photos and videos stamped with live GPS, mini-map, compass & notes.
+
+Full Description:
+Document field surveys, site inspections, deliveries, and travel memories with YVGPSCAM by YourView (yourview.in)—a precision GPS map camera that stamps real-time location, telemetry, and visual context directly onto every capture.
+
+KEY FEATURES
+• Photo & Instant Long-Press Video: Tap the shutter to capture crisp stamped photos, or press and hold to start recording GPS-stamped video immediately (release to save, or slide left to lock hands-free).
+• Embedded Live GPS & EXIF Metadata: Automatically stamps latitude, longitude, Plus Code, street address, date/time, time zone, altitude, accuracy, and compass heading while writing standard EXIF geotags.
+• 12 Customizable Stamp Templates: Choose from clean survey badges or Advance Template layouts featuring country flags, weather, barometer pressure, magnetic field (µT), horizon level, surveyor name, QR verification, and custom notes.
+• Interactive Mini-Map & Offline Maps: Switch between Normal, Satellite, Terrain, and Hybrid views, or download regional map tiles and rely on the built-in vector survey grid in Offline-Only mode.
+• Manual Locations & Custom File Names: Pin custom site coordinates for indoor or pre-survey work, and reorder custom filename segments saved neatly to Pictures/YVGPSCAM.
+• Multi-Photo Map, Gallery & PDF Reports: Browse captures by Grid, List, or interactive Map view, batch-select photos to compile clean PDF field reports, or inspect full EXIF & GPS telemetry.
+• Optional Google Drive Auto-Backup: Sign in with your Google Account to sync and restore your YVGPSCAM folder safely across devices.
+• Dark & Light Modes + 5 Languages: Instant Dark/Light/System theme switching with English, Hindi, Telugu, Spanish, and French localization.
+
+BUILT FOR FIELD PRECISION
+Designed for civil engineers, real estate inspectors, delivery and logistics teams, travelers, and field auditors who need verifiable location proof without manual note-taking.
+
+PERMISSIONS & PRIVACY
+• Camera & Microphone: Used strictly to capture photos and optional audio in video recordings.
+• Foreground Location: Reads GPS and compass telemetry only while the app is open; background location tracking is not used.
+• Photo Picker: Imports existing gallery photos via Android's zero-permission Photo Picker.
+• Advertising: Supported by non-intrusive Google AdMob banner and reduced-frequency interstitial ads positioned cleanly without overlapping controls.

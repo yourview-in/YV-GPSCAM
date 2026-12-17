@@ -7,20 +7,12 @@
     <string name="nav_offline">ఆఫ్‌లైన్</string>
     <string name="nav_cloud">డ్రైవ్</string>
 
-    <string name="gps_locked">GPS లాక్</string>
-    <string name="gps_coarse">ప్రాథమిక GPS</string>
-    <string name="gps_acquiring">GPS పొందుతోంది</string>
-    <string name="gps_denied">లొకేషన్ ఆఫ్</string>
-    <string name="capture_photo">జియోట్యాగ్ ఫోటో తీయండి</string>
     <string name="switch_camera">కెమెరా మార్చండి</string>
     <string name="toggle_flash">ఫ్లాష్ మోడ్ మార్చండి</string>
-    <string name="toggle_grid">గ్రిడ్ మార్చండి</string>
-    <string name="import_photo">ఉన్న ఫోటోపై స్టాంప్ వేయండి</string>
 
     <string name="permission_title_camera">కెమెరా &amp; లొకేషన్ అనుమతి</string>
     <string name="permission_desc_camera">లైవ్ కోఆర్డినేట్‌లు, మినీ-మ్యాప్, దిక్సూచి మరియు EXIF జియోట్యాగ్‌లతో ఫోటోలు తీయడానికి YVGPSCAM మీ కెమెరా మరియు GPS సెన్సార్‌లను ఉపయోగిస్తుంది.</string>
     <string name="grant_permissions">కెమెరా &amp; GPS ప్రారంభించండి</string>
-    <string name="open_settings">యాప్ సెట్టింగ్‌లు తెరవండి</string>
     <string name="empty_gallery_title">ఇంకా జియోట్యాగ్ ఫోటోలు లేవు</string>
     <string name="empty_gallery_subtitle">మీ YVGPSCAM ఫీల్డ్ లాగ్‌ను రూపొందించడానికి కెమెరా ట్యాబ్‌లో ఫోటో తీయండి లేదా గ్యాలరీ నుండి ఫోటోను స్టాంప్ చేయండి.</string>
 
@@ -108,4 +100,14 @@
     <string name="update_now">ఇప్పుడే అప్‌డేట్ చేయండి</string>
     <string name="update_later">తర్వాత</string>
     <string name="update_restart_install">రీస్టార్ట్ &amp; ఇన్‌స్టాల్</string>
+
+    <string name="camera_status_offline_mode">ఆఫ్‌లైన్ మోడ్</string>
+    <string name="camera_status_sync_pending">సింక్ పెండింగ్</string>
+    <string name="camera_status_online_synced">ఆన్‌లైన్ సింక్ అయింది</string>
+
+    <string name="welcome_subtitle">YourView ద్వారా ఖచ్చితమైన GPS కెమెరా</string>
+    <string name="welcome_loading_engine">కెమెరా &amp; YV వాటర్‌మార్క్ ఇంజిన్ ప్రారంభమవుతోంది…</string>
+    <string name="welcome_loading_telemetry">GPS, దిక్సూచి &amp; స్టాంప్ టెంప్లేట్‌లు సిద్ధమవుతున్నాయి…</string>
+    <string name="welcome_loading_ready">క్యాప్చర్‌కు సిద్ధంగా ఉంది</string>
+    <string name="welcome_continue_button">కెమెరాలోకి వెళ్లండి</string>
 </resources>

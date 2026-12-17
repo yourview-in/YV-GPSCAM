@@ -66,6 +66,8 @@ data class CameraHudState(
     val showGrid: Boolean = true,
     val showToolsDrawer: Boolean = false,
     val isRecordingVideo: Boolean = false,
+    val isQuickVideoHold: Boolean = false,
+    val isQuickVideoLocked: Boolean = false,
     val recordingElapsedSeconds: Int = 0,
     val countdownRemaining: Int = 0,
     val autoCaptureIntervalSeconds: Int = 3,
@@ -412,12 +414,29 @@ class CameraViewModel(
         _hudState.update { it.copy(countdownRemaining = seconds.coerceAtLeast(0)) }
     }
 
-    fun setRecordingState(isRecording: Boolean, elapsedSeconds: Int = 0) {
+    fun setRecordingState(
+        isRecording: Boolean,
+        elapsedSeconds: Int = 0,
+        isQuickHold: Boolean? = null,
+        isQuickLocked: Boolean? = null
+    ) {
         _hudState.update {
             it.copy(
                 isRecordingVideo = isRecording,
-                recordingElapsedSeconds = elapsedSeconds
+                recordingElapsedSeconds = elapsedSeconds,
+                isQuickVideoHold = if (!isRecording) false else (isQuickHold ?: it.isQuickVideoHold),
+                isQuickVideoLocked = if (!isRecording) false else (isQuickLocked ?: it.isQuickVideoLocked)
             )
+        }
+    }
+
+    fun lockQuickVideoRecording() {
+        _hudState.update {
+            if (it.isRecordingVideo && it.isQuickVideoHold) {
+                it.copy(isQuickVideoLocked = true)
+            } else {
+                it
+            }
         }
     }
 
@@ -686,6 +705,8 @@ class CameraViewModel(
             _hudState.update {
                 it.copy(
                     isRecordingVideo = false,
+                    isQuickVideoHold = false,
+                    isQuickVideoLocked = false,
                     recordingElapsedSeconds = 0,
                     statusMessage = "Stamping GPS onto video..."
                 )

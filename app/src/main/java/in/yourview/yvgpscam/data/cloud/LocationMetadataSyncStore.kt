@@ -200,7 +200,7 @@ class LocationMetadataSyncStore internal constructor(context: Context) {
             prefs.edit()
                 .remove(KEY_ENTRIES_JSON)
                 .remove(KEY_LAST_SYNCED_AT)
-                .commit()
+                .apply()
             _entriesFlow.value = emptyList()
             _pendingCountFlow.value = 0
             _isSyncingFlow.value = false

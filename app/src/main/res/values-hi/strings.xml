@@ -7,20 +7,12 @@
     <string name="nav_offline">ऑफ़लाइन</string>
     <string name="nav_cloud">ड्राइव</string>
 
-    <string name="gps_locked">GPS लॉक</string>
-    <string name="gps_coarse">सामान्य GPS</string>
-    <string name="gps_acquiring">GPS खोज रहा है</string>
-    <string name="gps_denied">लोकेशन बंद</string>
-    <string name="capture_photo">जियोटैग फोटो खींचें</string>
     <string name="switch_camera">कैमरा बदलें</string>
     <string name="toggle_flash">फ़्लैश मोड बदलें</string>
-    <string name="toggle_grid">ग्रिड चालू/बंद करें</string>
-    <string name="import_photo">मौजूदा फोटो पर स्टैम्प लगाएं</string>
 
     <string name="permission_title_camera">कैमरा और लोकेशन अनुमति</string>
     <string name="permission_desc_camera">YVGPSCAM लाइव निर्देशांक, मिनी-मैप, कंपास और EXIF जियोटैग के साथ फोटो व वीडियो रिकॉर्ड करने के लिए कैमरा और GPS सेंसर का उपयोग करता है।</string>
     <string name="grant_permissions">कैमरा और GPS सक्षम करें</string>
-    <string name="open_settings">ऐप सेटिंग्स खोलें</string>
     <string name="empty_gallery_title">अभी कोई जियोटैग फोटो नहीं है</string>
     <string name="empty_gallery_subtitle">अपना YVGPSCAM फ़ील्ड लॉग बनाने के लिए कैमरा टैब में फोटो खींचें या गैलरी से फोटो स्टैम्प करें।</string>
 
@@ -108,4 +100,14 @@
     <string name="update_now">अभी अपडेट करें</string>
     <string name="update_later">बाद में</string>
     <string name="update_restart_install">रीस्टार्ट और इंस्टॉल</string>
+
+    <string name="camera_status_offline_mode">ऑफ़लाइन मोड</string>
+    <string name="camera_status_sync_pending">सिंक लंबित</string>
+    <string name="camera_status_online_synced">ऑनलाइन सिंक</string>
+
+    <string name="welcome_subtitle">YourView द्वारा सटीक GPS कैमरा</string>
+    <string name="welcome_loading_engine">कैमरा और YV वॉटरमार्क इंजन शुरू हो रहा है…</string>
+    <string name="welcome_loading_telemetry">GPS, कंपास और स्टैम्प टेम्पलेट कैलिब्रेट हो रहे हैं…</string>
+    <string name="welcome_loading_ready">कैप्चर के लिए तैयार</string>
+    <string name="welcome_continue_button">कैमरा खोलें</string>
 </resources>

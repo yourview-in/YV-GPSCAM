@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AddToDrive
@@ -83,6 +85,7 @@ import `in`.yourview.yvgpscam.data.cloud.GoogleDriveAutoSyncCoordinator
 import `in`.yourview.yvgpscam.data.cloud.GoogleDriveBackupRepository
 import `in`.yourview.yvgpscam.data.local.PhotoRepository
 import `in`.yourview.yvgpscam.data.model.CapturedPhotoEntity
+import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
 import `in`.yourview.yvgpscam.ui.components.findActivity
 import `in`.yourview.yvgpscam.ui.theme.AlertCoral
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
@@ -154,26 +157,33 @@ private fun GoogleDriveSignInGate(
         }
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
-            .padding(20.dp),
-        contentAlignment = Alignment.Center
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(24.dp),
+        Box(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp))
+                .padding(20.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp))
             ) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_brand_yv_logo),
                     contentDescription = "YVGPSCAM Brand Logo",
@@ -275,9 +285,12 @@ private fun GoogleDriveSignInGate(
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.cloud_sign_in_google), fontWeight = FontWeight.Bold)
                     }
+                    }
                 }
             }
         }
+
+        AdBannerSlot(placementId = "cloud_sync")
     }
 }
 
@@ -449,7 +462,9 @@ private fun GoogleDriveBackupDashboard(
         }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -801,6 +816,8 @@ private fun GoogleDriveBackupDashboard(
 
             item { Spacer(Modifier.height(16.dp)) }
         }
+
+        AdBannerSlot(placementId = "cloud_sync")
     }
 }
 

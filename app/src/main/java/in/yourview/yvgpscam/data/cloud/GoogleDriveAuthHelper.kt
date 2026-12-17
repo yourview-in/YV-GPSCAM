@@ -10,6 +10,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import `in`.yourview.yvgpscam.R
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
@@ -59,6 +60,8 @@ object GoogleDriveAuthHelper {
         return try {
             val result = credentialManager.getCredential(context, request)
             extractAccountProfile(result.credential)
+        } catch (_: NoCredentialException) {
+            null
         } catch (_: Exception) {
             null
         }
@@ -88,6 +91,14 @@ object GoogleDriveAuthHelper {
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In cancelled by user", e)
             Result.success(null)
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "No Google credential available on device", e)
+            Result.failure(
+                IllegalStateException(
+                    "No Google account is signed in on this device. Please add a Google account in Android Settings and try again.",
+                    e
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

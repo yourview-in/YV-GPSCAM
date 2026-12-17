@@ -7,20 +7,12 @@
     <string name="nav_offline">Hors ligne</string>
     <string name="nav_cloud">Drive</string>
 
-    <string name="gps_locked">GPS FIXE</string>
-    <string name="gps_coarse">GPS APPROX.</string>
-    <string name="gps_acquiring">RECHERCHE GPS</string>
-    <string name="gps_denied">POSITION DÉSACT.</string>
-    <string name="capture_photo">Capturer une photo géolocalisée</string>
     <string name="switch_camera">Changer de caméra</string>
     <string name="toggle_flash">Changer le mode flash</string>
-    <string name="toggle_grid">Afficher/masquer la grille</string>
-    <string name="import_photo">Estampiller une photo existante</string>
 
     <string name="permission_title_camera">Accès Caméra et Position</string>
     <string name="permission_desc_camera">YVGPSCAM utilise la caméra et le GPS pour capturer photos et vidéos avec coordonnées en direct, mini-carte, boussole et données EXIF.</string>
     <string name="grant_permissions">Activer Caméra &amp; GPS</string>
-    <string name="open_settings">Ouvrir les paramètres</string>
     <string name="empty_gallery_title">Aucune photo géolocalisée</string>
     <string name="empty_gallery_subtitle">Prenez une photo dans l\'onglet Caméra ou estampillez une photo existante pour créer votre journal YVGPSCAM.</string>
 
@@ -108,4 +100,14 @@
     <string name="update_now">Mettre à jour</string>
     <string name="update_later">Plus tard</string>
     <string name="update_restart_install">Redémarrer et installer</string>
+
+    <string name="camera_status_offline_mode">Mode hors ligne</string>
+    <string name="camera_status_sync_pending">Synchro en attente</string>
+    <string name="camera_status_online_synced">Synchronisé</string>
+
+    <string name="welcome_subtitle">Caméra GPS de précision par YourView</string>
+    <string name="welcome_loading_engine">Initialisation de la caméra et du moteur YV…</string>
+    <string name="welcome_loading_telemetry">Calibrage GPS, boussole et modèles…</string>
+    <string name="welcome_loading_ready">Prêt à capturer</string>
+    <string name="welcome_continue_button">Ouvrir la caméra</string>
 </resources>

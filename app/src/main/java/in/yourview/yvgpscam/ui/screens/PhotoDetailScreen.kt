@@ -234,13 +234,24 @@ fun PhotoDetailScreen(
     }
 
     if (currentPhoto == null) {
-        Box(
+        Column(
             modifier = modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-            contentAlignment = Alignment.Center
+                .background(MaterialTheme.colorScheme.background)
+                .then(if (showBackButton) Modifier.statusBarsPadding() else Modifier)
+                .navigationBarsPadding()
         ) {
-            Text("Loading photo...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Loading photo...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (showBackButton) {
+                AdBannerSlot(placementId = "photo_detail")
+            }
         }
         return
     }
@@ -290,12 +301,17 @@ fun PhotoDetailScreen(
         val fullScreenViewer: @Composable () -> Unit = {
             val fsZoomActive = (zoomByPhotoId[activePhotoId] ?: 1f) > 1.05f
 
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black)
                     .testTag("photo_fullscreen_viewer")
             ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
                 HorizontalPager(
                     state = pagerState,
                     key = { index -> pagerPhotos.getOrNull(index)?.id ?: index },
@@ -399,7 +415,7 @@ fun PhotoDetailScreen(
                     }
                 }
 
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = showFullScreenChrome,
                     enter = fadeIn(),
                     exit = fadeOut(),
@@ -462,14 +478,13 @@ fun PhotoDetailScreen(
                     }
                 }
 
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = showFullScreenChrome,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 16.dp)
+                        .padding(bottom = 12.dp)
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -505,6 +520,13 @@ fun PhotoDetailScreen(
                         }
                     }
                 }
+                }
+
+                AdBannerSlot(
+                    placementId = "photo_detail_fullscreen",
+                    includeNavigationBarsPadding = true,
+                    darkSurface = true
+                )
             }
         }
 
@@ -1118,7 +1140,9 @@ fun PhotoDetailScreen(
             }
         }
 
-        AdBannerSlot(placementId = "photo_detail")
+        if (showBackButton) {
+            AdBannerSlot(placementId = "photo_detail")
+        }
     }
 
     if (showDeleteConfirm) {

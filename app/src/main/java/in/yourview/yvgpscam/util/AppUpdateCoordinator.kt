@@ -219,12 +219,14 @@ class AppUpdateCoordinator(
         if (existing) return
 
         val component = ComponentName(appContext, AppUpdateCheckJobService::class.java)
-        val jobInfo = JobInfo.Builder(JOB_ID_PERIODIC_UPDATE, component)
+        val jobBuilder = JobInfo.Builder(JOB_ID_PERIODIC_UPDATE, component)
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
             .setPeriodic(TimeUnit.HOURS.toMillis(6))
-            .setRequiresBatteryNotLow(true)
             .setPersisted(false)
-            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            jobBuilder.setRequiresBatteryNotLow(true)
+        }
+        val jobInfo = jobBuilder.build()
         runCatching { scheduler.schedule(jobInfo) }
     }
 

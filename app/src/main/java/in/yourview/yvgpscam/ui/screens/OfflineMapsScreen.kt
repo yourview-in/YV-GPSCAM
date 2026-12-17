@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.yourview.yvgpscam.data.model.GpsTelemetry
 import `in`.yourview.yvgpscam.data.model.OfflineRegionEntity
 import `in`.yourview.yvgpscam.map.RegionPickerGoogleMap
+import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
 import `in`.yourview.yvgpscam.ui.theme.SignalAmber
 import `in`.yourview.yvgpscam.ui.viewmodel.CameraViewModel
@@ -141,7 +142,9 @@ fun OfflineMapsScreen(
         }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -451,6 +454,8 @@ fun OfflineMapsScreen(
 
             item { Spacer(Modifier.height(16.dp)) }
         }
+
+        AdBannerSlot(placementId = "offline_maps")
     }
 }
 

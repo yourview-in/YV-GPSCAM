@@ -51,7 +51,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -103,6 +105,7 @@ import androidx.compose.material.icons.rounded.GpsOff
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.LocationSearching
 import androidx.compose.material.icons.rounded.MotionPhotosAuto
 import androidx.compose.material.icons.rounded.MyLocation
@@ -139,6 +142,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -152,6 +156,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -161,6 +167,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -309,7 +319,7 @@ private fun computeCameraResponsiveMetrics(maxWidth: Dp, maxHeight: Dp): CameraR
             shutterIconSize = 22.dp,
             deckSpacing = 6.dp,
             deckBottomPadding = 6.dp,
-            fallbackDeckHeight = 138.dp
+            fallbackDeckHeight = 190.dp
         )
         mediumWidth -> CameraResponsiveMetrics(
             topBarHeight = 54.dp,
@@ -347,7 +357,7 @@ private fun computeCameraResponsiveMetrics(maxWidth: Dp, maxHeight: Dp): CameraR
             shutterIconSize = 24.dp,
             deckSpacing = if (compactHeight) 6.dp else 8.dp,
             deckBottomPadding = 6.dp,
-            fallbackDeckHeight = 152.dp
+            fallbackDeckHeight = 252.dp
         )
         else -> CameraResponsiveMetrics(
             topBarHeight = 60.dp,
@@ -385,7 +395,7 @@ private fun computeCameraResponsiveMetrics(maxWidth: Dp, maxHeight: Dp): CameraR
             shutterIconSize = 25.dp,
             deckSpacing = if (compactHeight) 6.dp else 8.dp,
             deckBottomPadding = 8.dp,
-            fallbackDeckHeight = 166.dp
+            fallbackDeckHeight = 272.dp
         )
     }
 }
@@ -516,6 +526,8 @@ fun CameraScreen(
     var activeRawVideoFile by remember { mutableStateOf<File?>(null) }
     var activeVideoFrontCamera by remember { mutableStateOf(false) }
     var isVideoPaused by remember { mutableStateOf(false) }
+    var isVideoBoundWithCamera by remember { mutableStateOf(false) }
+    var pendingStartQuickVideo by remember { mutableStateOf(false) }
     var isTorchEnabled by remember { mutableStateOf(false) }
     var isBurstMode by remember { mutableStateOf(false) }
     var exposureIndex by remember { mutableIntStateOf(0) }
@@ -834,15 +846,40 @@ fun CameraScreen(
         }
     }
 
-    @SuppressLint("MissingPermission")
-    fun toggleVideoRecording() {
+    fun stopVideoRecording() {
         val currentRec = activeRecording
+        pendingStartQuickVideo = false
         if (currentRec != null) {
             currentRec.stop()
             activeRecording = null
             isVideoPaused = false
-            viewModel.setRecordingState(isRecording = false, elapsedSeconds = 0)
+            viewModel.setRecordingState(
+                isRecording = false,
+                elapsedSeconds = 0,
+                isQuickHold = false,
+                isQuickLocked = false
+            )
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        } else if (viewModel.hudState.value.isRecordingVideo) {
+            isVideoPaused = false
+            viewModel.setRecordingState(
+                isRecording = false,
+                elapsedSeconds = 0,
+                isQuickHold = false,
+                isQuickLocked = false
+            )
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun startVideoRecording(fromLongPress: Boolean) {
+        if (!hasCameraPermission || activeRecording != null) return
+
+        // Legacy 2-stream camera hardware fallback: switch to Video mode & start right after rebind
+        if (!isVideoBoundWithCamera && hudState.captureMode != CameraCaptureMode.VIDEO) {
+            pendingStartQuickVideo = true
+            viewModel.setCaptureMode(CameraCaptureMode.VIDEO)
+            viewModel.setStatusMessage("Switching to video capture…")
             return
         }
 
@@ -861,39 +898,85 @@ fun CameraScreen(
         activeRawVideoFile = tempVideoFile
         activeVideoFrontCamera = isFront
         isVideoPaused = false
-        viewModel.setRecordingState(isRecording = true, elapsedSeconds = 0)
+        viewModel.setRecordingState(
+            isRecording = true,
+            elapsedSeconds = 0,
+            isQuickHold = fromLongPress,
+            isQuickLocked = false
+        )
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        activeRecording = pending.start(ContextCompat.getMainExecutor(context)) { event ->
-            if (event is VideoRecordEvent.Finalize) {
-                val finishedFile = activeRawVideoFile ?: tempVideoFile
-                val usedFront = activeVideoFrontCamera
-                activeRecording = null
-                activeRawVideoFile = null
-                isVideoPaused = false
-                if (!event.hasError() && finishedFile.exists()) {
-                    viewModel.saveRecordedVideo(finishedFile, isFrontCamera = usedFront)
-                } else {
-                    runCatching { finishedFile.delete() }
-                    viewModel.setRecordingState(isRecording = false, elapsedSeconds = 0)
-                    viewModel.setStatusMessage("Video recording stopped (${event.error})")
+
+        val startedRec = runCatching {
+            pending.start(ContextCompat.getMainExecutor(context)) { event ->
+                if (event is VideoRecordEvent.Finalize) {
+                    val finishedFile = activeRawVideoFile ?: tempVideoFile
+                    val usedFront = activeVideoFrontCamera
+                    activeRecording = null
+                    activeRawVideoFile = null
+                    isVideoPaused = false
+                    if (!event.hasError() && finishedFile.exists()) {
+                        viewModel.saveRecordedVideo(finishedFile, isFrontCamera = usedFront)
+                    } else {
+                        runCatching { finishedFile.delete() }
+                        viewModel.setRecordingState(
+                            isRecording = false,
+                            elapsedSeconds = 0,
+                            isQuickHold = false,
+                            isQuickLocked = false
+                        )
+                        val msg = if (fromLongPress && event.error == VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA) {
+                            "Hold longer to record video"
+                        } else {
+                            "Video recording stopped (${event.error})"
+                        }
+                        viewModel.setStatusMessage(msg)
+                    }
                 }
             }
+        }.getOrElse { err ->
+            runCatching { tempVideoFile.delete() }
+            activeRawVideoFile = null
+            viewModel.setRecordingState(
+                isRecording = false,
+                elapsedSeconds = 0,
+                isQuickHold = false,
+                isQuickLocked = false
+            )
+            if (fromLongPress && hudState.captureMode != CameraCaptureMode.VIDEO) {
+                pendingStartQuickVideo = true
+                viewModel.setCaptureMode(CameraCaptureMode.VIDEO)
+            } else {
+                viewModel.setStatusMessage(err.message ?: "Unable to start video recording")
+            }
+            null
+        }
+        activeRecording = startedRec
+    }
+
+    LaunchedEffect(isVideoBoundWithCamera, pendingStartQuickVideo) {
+        if (pendingStartQuickVideo && isVideoBoundWithCamera && activeRecording == null) {
+            pendingStartQuickVideo = false
+            startVideoRecording(fromLongPress = false)
         }
     }
 
-    fun triggerPrimaryShutter(burstLongPress: Boolean = false) {
+    fun triggerPrimaryShutter() {
         if (!hasCameraPermission || hudState.isCapturing || hudState.countdownRemaining > 0) return
-        if (hudState.captureMode == CameraCaptureMode.VIDEO) {
-            toggleVideoRecording()
+        if (hudState.isRecordingVideo) {
+            stopVideoRecording()
             return
         }
-        if (hudState.captureMode == CameraCaptureMode.AUTO_CAPTURE && !burstLongPress) {
+        if (hudState.captureMode == CameraCaptureMode.VIDEO) {
+            startVideoRecording(fromLongPress = false)
+            return
+        }
+        if (hudState.captureMode == CameraCaptureMode.AUTO_CAPTURE) {
             toggleAutoCaptureLoop()
             return
         }
-        val delaySec = if (burstLongPress) 0 else stampConfig.timerDelaySeconds
+        val delaySec = stampConfig.timerDelaySeconds
         if (delaySec <= 0) {
-            executePhotoShutterNow(burstOverride = burstLongPress)
+            executePhotoShutterNow(burstOverride = false)
         } else {
             scope.launch {
                 for (rem in delaySec downTo 1) {
@@ -1079,8 +1162,10 @@ fun CameraScreen(
                         iconSize = metrics.topIconSize,
                         standaloneGlass = false,
                         onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleLensFacing()
+                            if (!hudState.isRecordingVideo) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.toggleLensFacing()
+                            }
                         },
                         testTag = "switch_camera_button"
                     )
@@ -1106,7 +1191,7 @@ fun CameraScreen(
         }
     }
 
-    val floatingToolsOverlay: @Composable (Dp) -> Unit = { topBarHeightDp ->
+    val floatingToolsOverlay: @Composable (Dp, Dp) -> Unit = { topBarHeightDp, bottomDeckHeightDp ->
         AnimatedVisibility(
             visible = hudState.showToolsDrawer,
             enter = fadeIn(),
@@ -1115,9 +1200,9 @@ fun CameraScreen(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = topBarHeightDp)
+                    .padding(top = topBarHeightDp, bottom = bottomDeckHeightDp)
             ) {
-                val maxDrawerHeight = (maxHeight * 0.78f).coerceAtLeast(240.dp)
+                val maxDrawerHeight = (maxHeight - 8.dp).coerceAtLeast(180.dp)
                 val scrimInteraction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
@@ -1240,6 +1325,7 @@ fun CameraScreen(
 
                         val cam = if (hudState.captureMode == CameraCaptureMode.VIDEO) {
                             imageAnalysis.clearAnalyzer()
+                            isVideoBoundWithCamera = true
                             provider.bindToLifecycle(
                                 lifecycleOwner,
                                 selector,
@@ -1268,21 +1354,69 @@ fun CameraScreen(
                                 }
                                 proxy.close()
                             }
-                            provider.bindToLifecycle(
-                                lifecycleOwner,
-                                selector,
-                                preview,
-                                imageCapture,
-                                imageAnalysis
-                            )
+                            runCatching {
+                                isVideoBoundWithCamera = true
+                                provider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    selector,
+                                    preview,
+                                    imageCapture,
+                                    videoCapture,
+                                    imageAnalysis
+                                )
+                            }.recoverCatching {
+                                provider.unbindAll()
+                                imageAnalysis.clearAnalyzer()
+                                isVideoBoundWithCamera = true
+                                provider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    selector,
+                                    preview,
+                                    imageCapture,
+                                    videoCapture
+                                )
+                            }.recoverCatching {
+                                provider.unbindAll()
+                                isVideoBoundWithCamera = false
+                                provider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    selector,
+                                    preview,
+                                    imageCapture,
+                                    imageAnalysis
+                                )
+                            }.getOrElse {
+                                provider.unbindAll()
+                                imageAnalysis.clearAnalyzer()
+                                isVideoBoundWithCamera = false
+                                provider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    selector,
+                                    preview,
+                                    imageCapture
+                                )
+                            }
                         } else {
                             imageAnalysis.clearAnalyzer()
-                            provider.bindToLifecycle(
-                                lifecycleOwner,
-                                selector,
-                                preview,
-                                imageCapture
-                            )
+                            runCatching {
+                                isVideoBoundWithCamera = true
+                                provider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    selector,
+                                    preview,
+                                    imageCapture,
+                                    videoCapture
+                                )
+                            }.getOrElse {
+                                provider.unbindAll()
+                                isVideoBoundWithCamera = false
+                                provider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    selector,
+                                    preview,
+                                    imageCapture
+                                )
+                            }
                         }
 
                         activeCamera = cam
@@ -1747,7 +1881,7 @@ fun CameraScreen(
                                 fontSize = metrics.zoomFontSize
                             )
 
-                            if (hudState.captureMode == CameraCaptureMode.VIDEO && hudState.isRecordingVideo) {
+                            if (hudState.isRecordingVideo) {
                                 ModernMiniTogglePill(
                                     icon = if (isVideoPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                                     label = if (isVideoPaused) "Resume" else "Pause",
@@ -1789,7 +1923,7 @@ fun CameraScreen(
                                 )
                             }
 
-                            if (hudState.captureMode != CameraCaptureMode.VIDEO) {
+                            if (hudState.captureMode != CameraCaptureMode.VIDEO && !hudState.isRecordingVideo) {
                                 ModernMiniTogglePill(
                                     icon = Icons.Rounded.BurstMode,
                                     label = if (isBurstMode) "3x" else "Burst",
@@ -1861,24 +1995,61 @@ fun CameraScreen(
                     )
             )
 
-            AnimatedVisibility(visible = hudState.statusMessage != null) {
-                Surface(
-                    color = ObsidianSurfaceHigh,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp)
-                        .border(1.dp, ShutterGold.copy(alpha = 0.45f), CircleShape)
-                ) {
-                    Text(
-                        text = hudState.statusMessage.orEmpty(),
-                        color = ShutterGold,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
+            val quickVideoHintActive = hudState.isRecordingVideo && hudState.isQuickVideoHold
+            AnimatedVisibility(visible = quickVideoHintActive || hudState.statusMessage != null) {
+                if (quickVideoHintActive) {
+                    Surface(
+                        color = Color(0xE6260B0C),
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .border(1.dp, Color(0xFFFF5252).copy(alpha = 0.72f), CircleShape)
+                            .testTag("camera_quick_video_hint_pill")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (hudState.isQuickVideoLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                contentDescription = null,
+                                tint = if (hudState.isQuickVideoLocked) Color(0xFFFF5252) else ShutterGold,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = if (hudState.isQuickVideoLocked) {
+                                    "Video locked · Tap Stop to finish"
+                                } else {
+                                    "Recording video · Release to save · Slide left to lock"
+                                },
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        color = ObsidianSurfaceHigh,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .border(1.dp, ShutterGold.copy(alpha = 0.45f), CircleShape)
+                    ) {
+                        Text(
+                            text = hudState.statusMessage.orEmpty(),
+                            color = ShutterGold,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
 
@@ -1912,7 +2083,7 @@ fun CameraScreen(
                         modifier = Modifier
                             .defaultMinSize(minHeight = metrics.modeMinHeight)
                             .clip(CircleShape)
-                            .clickable {
+                            .clickable(enabled = !hudState.isRecordingVideo) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 if (mode == CameraCaptureMode.REPORTS) {
                                     onOpenPdfReport()
@@ -2047,125 +2218,28 @@ fun CameraScreen(
                         .testTag("camera_locations_button")
                 )
 
-                // 3. Signature Multi-Ring Pro Shutter / Auto Capture / Video Button
-                val isVideoMode = hudState.captureMode == CameraCaptureMode.VIDEO
-                val isAutoMode = hudState.captureMode == CameraCaptureMode.AUTO_CAPTURE
-                val shutterScale by animateFloatAsState(
-                    targetValue = if (hudState.isCapturing || hudState.isRecordingVideo || hudState.isAutoCapturing) 0.91f else 1f,
-                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-                    label = "shutterScale"
+                // 3. Signature Multi-Ring Pro Shutter (Tap = Photo, Long-Press = Video)
+                ProShutterButton(
+                    hasCameraPermission = hasCameraPermission,
+                    captureMode = hudState.captureMode,
+                    isCapturing = hudState.isCapturing,
+                    isRecordingVideo = hudState.isRecordingVideo,
+                    isQuickVideoLocked = hudState.isQuickVideoLocked,
+                    isAutoCapturing = hudState.isAutoCapturing,
+                    isBurstMode = isBurstMode,
+                    countdownRemaining = hudState.countdownRemaining,
+                    autoCaptureProgress = autoCaptureProgress,
+                    outerSize = metrics.shutterOuterSize,
+                    innerSize = metrics.shutterInnerSize,
+                    iconSize = metrics.shutterIconSize,
+                    onTapShutter = { triggerPrimaryShutter() },
+                    onStartLongPressVideo = { startVideoRecording(fromLongPress = true) },
+                    onStopLongPressVideo = { stopVideoRecording() },
+                    onLockQuickVideo = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        viewModel.lockQuickVideoRecording()
+                    }
                 )
-                val outerBrush = when {
-                    !hasCameraPermission -> Brush.linearGradient(listOf(ObsidianBorder, ObsidianBorder))
-                    isVideoMode -> Brush.sweepGradient(listOf(Color(0xFFFF453A), Color(0xFFFF9E80), Color(0xFFFF453A)))
-                    isAutoMode -> Brush.sweepGradient(listOf(TelemetryEmerald, Color(0xFF69F0AE), ShutterGold, TelemetryEmerald))
-                    else -> Brush.sweepGradient(listOf(ShutterGold, Color(0xFFFFE57F), TelemetryEmerald, ShutterGold))
-                }
-                val innerBrush = when {
-                    !hasCameraPermission -> Brush.verticalGradient(listOf(ObsidianSurfaceHigh, ObsidianSurfaceHigh))
-                    isVideoMode -> Brush.verticalGradient(listOf(Color(0xFFFF5252), Color(0xFFD50000)))
-                    isAutoMode && hudState.isAutoCapturing -> Brush.verticalGradient(listOf(Color(0xFF00E676), TelemetryEmerald))
-                    isAutoMode -> Brush.verticalGradient(listOf(TelemetryEmerald, Color(0xFF0A8F62)))
-                    else -> Brush.verticalGradient(listOf(Color(0xFFFFD54F), ShutterGold))
-                }
-
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 2.dp)
-                        .size(metrics.shutterOuterSize)
-                        .scale(shutterScale),
-                    contentAlignment = Alignment.Center
-                ) {
-                    // Animated Progress Sweep Ring for Auto Capture
-                    if (hudState.isAutoCapturing && autoCaptureProgress > 0f) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawArc(
-                                color = TelemetryEmerald,
-                                startAngle = -90f,
-                                sweepAngle = autoCaptureProgress * 360f,
-                                useCenter = false,
-                                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(metrics.shutterInnerSize)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(3.dp, outerBrush, CircleShape)
-                            .padding(5.dp)
-                            .clip(
-                                if ((isVideoMode && hudState.isRecordingVideo) || hudState.isAutoCapturing) {
-                                    RoundedCornerShape(16.dp)
-                                } else {
-                                    CircleShape
-                                }
-                            )
-                            .background(innerBrush)
-                            .combinedClickable(
-                                enabled = hasCameraPermission && !hudState.isCapturing,
-                                onClick = { triggerPrimaryShutter(burstLongPress = false) },
-                                onLongClick = {
-                                    if (!isVideoMode) {
-                                        triggerPrimaryShutter(burstLongPress = true)
-                                    }
-                                }
-                            )
-                            .testTag("capture_shutter_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        when {
-                            hudState.isCapturing -> {
-                                CircularProgressIndicator(
-                                    color = Color(0xFF141619),
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(metrics.shutterIconSize)
-                                )
-                            }
-                            (isVideoMode && hudState.isRecordingVideo) || hudState.isAutoCapturing -> {
-                                Icon(
-                                    imageVector = Icons.Rounded.Stop,
-                                    contentDescription = if (hudState.isAutoCapturing) "Stop Auto Capture" else "Stop recording",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(metrics.shutterIconSize)
-                                )
-                            }
-                            isAutoMode -> {
-                                Icon(
-                                    imageVector = Icons.Rounded.MotionPhotosAuto,
-                                    contentDescription = "Start Auto Capture",
-                                    tint = Color(0xFF0A1410),
-                                    modifier = Modifier.size(metrics.shutterIconSize)
-                                )
-                            }
-                            isBurstMode && !isVideoMode -> {
-                                Icon(
-                                    imageVector = Icons.Rounded.BurstMode,
-                                    contentDescription = "3-Shot Burst Shutter",
-                                    tint = Color(0xFF141619),
-                                    modifier = Modifier.size(metrics.shutterIconSize)
-                                )
-                            }
-                            isVideoMode -> {
-                                Icon(
-                                    imageVector = Icons.Rounded.Videocam,
-                                    contentDescription = "Start Video Recording",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(metrics.shutterIconSize)
-                                )
-                            }
-                            else -> {
-                                Box(
-                                    modifier = Modifier
-                                        .size(metrics.shutterIconSize - 2.dp)
-                                        .border(1.8.dp, Color(0x45141619), CircleShape)
-                                )
-                            }
-                        }
-                    }
-                }
 
                 // 4. File Name (circular glass pod)
                 ModernDeckPodButton(
@@ -2209,7 +2283,10 @@ fun CameraScreen(
                 )
             }
 
-            AdBannerSlot(placementId = "camera")
+            AdBannerSlot(
+                placementId = "camera",
+                darkSurface = true
+            )
         }
     }
 
@@ -2307,7 +2384,7 @@ fun CameraScreen(
             }
         }
 
-        floatingToolsOverlay(topToolbarHeightDp)
+        floatingToolsOverlay(topToolbarHeightDp, bottomDeckHeightDp)
     }
 
     // Quick Note Dialog (Brand label stays permanently locked to YVGPSCAM)
@@ -2797,3 +2874,234 @@ private fun PermissionOnboardingCard(
         }
     }
 }
+
+@Composable
+internal fun ProShutterButton(
+    hasCameraPermission: Boolean,
+    captureMode: CameraCaptureMode,
+    isCapturing: Boolean,
+    isRecordingVideo: Boolean,
+    isQuickVideoLocked: Boolean,
+    isAutoCapturing: Boolean,
+    isBurstMode: Boolean,
+    countdownRemaining: Int,
+    autoCaptureProgress: Float,
+    outerSize: Dp,
+    innerSize: Dp,
+    iconSize: Dp,
+    onTapShutter: () -> Unit,
+    onStartLongPressVideo: () -> Unit,
+    onStopLongPressVideo: () -> Unit,
+    onLockQuickVideo: () -> Unit
+) {
+    val density = LocalDensity.current
+    var isShutterPressed by remember { mutableStateOf(false) }
+
+    val latestHasPermission by rememberUpdatedState(hasCameraPermission)
+    val latestMode by rememberUpdatedState(captureMode)
+    val latestIsCapturing by rememberUpdatedState(isCapturing)
+    val latestIsRecording by rememberUpdatedState(isRecordingVideo)
+    val latestIsLocked by rememberUpdatedState(isQuickVideoLocked)
+    val latestIsAutoCapturing by rememberUpdatedState(isAutoCapturing)
+    val latestCountdown by rememberUpdatedState(countdownRemaining)
+    val latestOnTap by rememberUpdatedState(onTapShutter)
+    val latestOnStartLongVideo by rememberUpdatedState(onStartLongPressVideo)
+    val latestOnStopLongVideo by rememberUpdatedState(onStopLongPressVideo)
+    val latestOnLockVideo by rememberUpdatedState(onLockQuickVideo)
+
+    val isVideoActive = captureMode == CameraCaptureMode.VIDEO || isRecordingVideo
+    val isAutoMode = captureMode == CameraCaptureMode.AUTO_CAPTURE
+    val shutterScale by animateFloatAsState(
+        targetValue = if (isShutterPressed || isCapturing || isRecordingVideo || isAutoCapturing) 0.91f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        label = "shutterScale"
+    )
+    val outerBrush = when {
+        !hasCameraPermission -> Brush.linearGradient(listOf(ObsidianBorder, ObsidianBorder))
+        isVideoActive -> Brush.sweepGradient(listOf(Color(0xFFFF453A), Color(0xFFFF9E80), Color(0xFFFF453A)))
+        isAutoMode -> Brush.sweepGradient(listOf(TelemetryEmerald, Color(0xFF69F0AE), ShutterGold, TelemetryEmerald))
+        else -> Brush.sweepGradient(listOf(ShutterGold, Color(0xFFFFE57F), TelemetryEmerald, ShutterGold))
+    }
+    val innerBrush = when {
+        !hasCameraPermission -> Brush.verticalGradient(listOf(ObsidianSurfaceHigh, ObsidianSurfaceHigh))
+        isVideoActive -> Brush.verticalGradient(listOf(Color(0xFFFF5252), Color(0xFFD50000)))
+        isAutoMode && isAutoCapturing -> Brush.verticalGradient(listOf(Color(0xFF00E676), TelemetryEmerald))
+        isAutoMode -> Brush.verticalGradient(listOf(TelemetryEmerald, Color(0xFF0A8F62)))
+        else -> Brush.verticalGradient(listOf(Color(0xFFFFD54F), ShutterGold))
+    }
+    val semanticsDesc = when {
+        isRecordingVideo -> "Stop video recording"
+        isAutoCapturing -> "Stop Auto Capture"
+        isAutoMode -> "Start Auto Capture, hold for video"
+        captureMode == CameraCaptureMode.VIDEO -> "Start video recording"
+        isBurstMode -> "Capture 3-shot burst photo, hold to record video"
+        else -> "Capture photo, press and hold to record video"
+    }
+
+    Box(
+        modifier = Modifier
+            .padding(horizontal = 2.dp)
+            .size(outerSize)
+            .scale(shutterScale),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isAutoCapturing && autoCaptureProgress > 0f) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawArc(
+                    color = TelemetryEmerald,
+                    startAngle = -90f,
+                    sweepAngle = autoCaptureProgress * 360f,
+                    useCenter = false,
+                    style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .size(innerSize)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.08f))
+                .border(3.dp, outerBrush, CircleShape)
+                .padding(5.dp)
+                .clip(
+                    if (isRecordingVideo || isAutoCapturing) {
+                        RoundedCornerShape(16.dp)
+                    } else {
+                        CircleShape
+                    }
+                )
+                .background(innerBrush)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = semanticsDesc
+                    if (hasCameraPermission && !isCapturing) {
+                        onClick(label = semanticsDesc) {
+                            latestOnTap()
+                            true
+                        }
+                        if (captureMode != CameraCaptureMode.VIDEO && !isRecordingVideo && !isAutoCapturing) {
+                            onLongClick(label = "Hold to capture video") {
+                                latestOnStartLongVideo()
+                                true
+                            }
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
+                    val lockSlideThresholdPx = with(density) { 56.dp.toPx() }
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (!latestHasPermission || latestIsCapturing) {
+                            return@awaitEachGesture
+                        }
+                        isShutterPressed = true
+                        try {
+                            var releasedUp: PointerInputChange? = null
+                            var wasCanceled = false
+                            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                val up = waitForUpOrCancellation()
+                                if (up != null) {
+                                    releasedUp = up
+                                } else {
+                                    wasCanceled = true
+                                }
+                            }
+                            if (releasedUp != null) {
+                                releasedUp!!.consume()
+                                latestOnTap()
+                            } else if (!wasCanceled) {
+                                val canQuickVideo = latestMode != CameraCaptureMode.VIDEO &&
+                                    !latestIsRecording &&
+                                    !latestIsAutoCapturing &&
+                                    latestCountdown == 0
+                                if (canQuickVideo) {
+                                    latestOnStartLongVideo()
+                                    var lockedDuringGesture = false
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val tracked = event.changes.firstOrNull { it.id == down.id }
+                                            ?: event.changes.firstOrNull()
+                                        if (tracked == null || !tracked.pressed) {
+                                            break
+                                        }
+                                        if (!lockedDuringGesture) {
+                                            val deltaX = tracked.position.x - down.position.x
+                                            val deltaY = tracked.position.y - down.position.y
+                                            if (deltaX < -lockSlideThresholdPx || deltaY < -lockSlideThresholdPx) {
+                                                lockedDuringGesture = true
+                                                latestOnLockVideo()
+                                            }
+                                        }
+                                    }
+                                    if (!lockedDuringGesture && !latestIsLocked) {
+                                        latestOnStopLongVideo()
+                                    }
+                                } else {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val tracked = event.changes.firstOrNull { it.id == down.id }
+                                            ?: event.changes.firstOrNull()
+                                        if (tracked == null || !tracked.pressed) break
+                                    }
+                                }
+                            }
+                        } finally {
+                            isShutterPressed = false
+                        }
+                    }
+                }
+                .testTag("capture_shutter_button"),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                isCapturing -> {
+                    CircularProgressIndicator(
+                        color = Color(0xFF141619),
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(iconSize)
+                    )
+                }
+                isRecordingVideo || isAutoCapturing -> {
+                    Icon(
+                        imageVector = Icons.Rounded.Stop,
+                        contentDescription = if (isAutoCapturing) "Stop Auto Capture" else "Stop recording",
+                        tint = Color.White,
+                        modifier = Modifier.size(iconSize)
+                    )
+                }
+                isAutoMode -> {
+                    Icon(
+                        imageVector = Icons.Rounded.MotionPhotosAuto,
+                        contentDescription = "Start Auto Capture",
+                        tint = Color(0xFF0A1410),
+                        modifier = Modifier.size(iconSize)
+                    )
+                }
+                isBurstMode && !isVideoActive -> {
+                    Icon(
+                        imageVector = Icons.Rounded.BurstMode,
+                        contentDescription = "3-Shot Burst Shutter",
+                        tint = Color(0xFF141619),
+                        modifier = Modifier.size(iconSize)
+                    )
+                }
+                captureMode == CameraCaptureMode.VIDEO -> {
+                    Icon(
+                        imageVector = Icons.Rounded.Videocam,
+                        contentDescription = "Start Video Recording",
+                        tint = Color.White,
+                        modifier = Modifier.size(iconSize)
+                    )
+                }
+                else -> {
+                    Box(
+                        modifier = Modifier
+                            .size(iconSize - 2.dp)
+                            .border(1.8.dp, Color(0x45141619), CircleShape)
+                    )
+                }
+            }
+        }
+    }
+}
+

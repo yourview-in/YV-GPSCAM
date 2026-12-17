@@ -184,12 +184,13 @@ fun GalleryScreen(
     ) {
         val isExpanded = maxWidth >= 840.dp
 
-        Row(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .weight(if (isExpanded) 0.48f else 1f)
-                    .fillMaxHeight()
-            ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .weight(if (isExpanded) 0.48f else 1f)
+                        .fillMaxHeight()
+                ) {
                 // Header: Multi-Select Action Bar (IMG_4861) or Clean Gallery Top Bar (IMG_4860)
                 if (isSelectionMode) {
                     val allVisibleSelected = photos.isNotEmpty() && selectedPhotoIds.size == photos.size
@@ -732,8 +733,6 @@ fun GalleryScreen(
                         }
                     }
                 }
-
-                AdBannerSlot(placementId = "gallery")
             }
 
             if (isExpanded) {
@@ -763,6 +762,9 @@ fun GalleryScreen(
                     }
                 }
             }
+            }
+
+            AdBannerSlot(placementId = "gallery")
         }
     }
 

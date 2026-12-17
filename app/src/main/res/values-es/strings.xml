@@ -7,20 +7,12 @@
     <string name="nav_offline">Sin red</string>
     <string name="nav_cloud">Drive</string>
 
-    <string name="gps_locked">GPS FIJO</string>
-    <string name="gps_coarse">GPS APROX.</string>
-    <string name="gps_acquiring">BUSCANDO GPS</string>
-    <string name="gps_denied">UBICACIÓN DESACT.</string>
-    <string name="capture_photo">Capturar foto geoetiquetada</string>
     <string name="switch_camera">Cambiar cámara</string>
     <string name="toggle_flash">Cambiar modo de flash</string>
-    <string name="toggle_grid">Mostrar u ocultar cuadrícula</string>
-    <string name="import_photo">Sellar foto existente</string>
 
     <string name="permission_title_camera">Acceso a Cámara y Ubicación</string>
     <string name="permission_desc_camera">YVGPSCAM usa la cámara y el GPS para capturar fotos y vídeos con coordenadas en vivo, minimapa, brújula y etiquetas EXIF.</string>
     <string name="grant_permissions">Activar Cámara y GPS</string>
-    <string name="open_settings">Abrir ajustes</string>
     <string name="empty_gallery_title">Aún no hay fotos geoetiquetadas</string>
     <string name="empty_gallery_subtitle">Captura una foto en la pestaña Cámara o sella una imagen de tu galería para crear tu registro YVGPSCAM.</string>
 
@@ -108,4 +100,14 @@
     <string name="update_now">Actualizar ahora</string>
     <string name="update_later">Más tarde</string>
     <string name="update_restart_install">Reiniciar e instalar</string>
+
+    <string name="camera_status_offline_mode">Modo sin conexión</string>
+    <string name="camera_status_sync_pending">Sincronización pendiente</string>
+    <string name="camera_status_online_synced">Sincronizado</string>
+
+    <string name="welcome_subtitle">Cámara GPS de precisión por YourView</string>
+    <string name="welcome_loading_engine">Iniciando cámara y motor de marca YV…</string>
+    <string name="welcome_loading_telemetry">Calibrando GPS, brújula y plantillas…</string>
+    <string name="welcome_loading_ready">Listo para capturar</string>
+    <string name="welcome_continue_button">Abrir cámara</string>
 </resources>

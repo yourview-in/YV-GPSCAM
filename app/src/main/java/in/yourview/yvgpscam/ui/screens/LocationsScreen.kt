@@ -102,15 +102,14 @@ fun LocationsScreen(
         }
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Header
+        // Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -172,11 +171,16 @@ fun LocationsScreen(
                     .testTag("locations_search_input")
             )
 
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 92.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
             ) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 92.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 // Current Location Section (IMG_4856)
                 item {
                     Row(
@@ -537,24 +541,24 @@ fun LocationsScreen(
                 }
             }
 
-            AdBannerSlot(placementId = "locations")
-        }
+                FloatingActionButton(
+                    onClick = { showAddDialog = true },
+                    containerColor = ShutterGold,
+                    contentColor = Color(0xFF141619),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(20.dp)
+                        .testTag("add_manual_location_fab")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Add manual location"
+                    )
+                }
+            }
 
-        FloatingActionButton(
-            onClick = { showAddDialog = true },
-            containerColor = ShutterGold,
-            contentColor = Color(0xFF141619),
-            shape = CircleShape,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(20.dp)
-                .testTag("add_manual_location_fab")
-        ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = "Add manual location"
-            )
-        }
+            AdBannerSlot(placementId = "locations")
     }
 
     if (showAddDialog) {
