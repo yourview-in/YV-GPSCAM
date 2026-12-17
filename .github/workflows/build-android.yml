@@ -1,0 +1,223 @@
+name: Build Android APK & Play Console AAB
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Unified Signing Keystore (APK, Release APK & AAB)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          STORE_PW="${SECRET_STORE_PASSWORD:-yvgpscamUpload2026}"
+          KEY_PW="${SECRET_KEY_PASSWORD:-$STORE_PW}"
+          rm -f debug.keystore my-upload-key.jks candidate_source.jks
+
+          # Always use KEYSTORE_BASE64 first so APK, release APK, and AAB share the exact same key
+          ACTIVE_B64="${KEYSTORE_BASE64:-$RELEASE_KEYSTORE_BASE64}"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            SRC_LABEL="KEYSTORE_BASE64"
+          elif [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+            SRC_LABEL="RELEASE_KEYSTORE_BASE64"
+          else
+            SRC_LABEL=""
+          fi
+
+          if [ -n "$ACTIVE_B64" ]; then
+            echo "$ACTIVE_B64" | tr -d ' \n\r' | base64 -d > candidate_source.jks 2>/dev/null || true
+            if [ ! -s candidate_source.jks ]; then
+              echo "::error::${SRC_LABEL} could not be base64-decoded. Ensure it is a valid single-line base64 .jks/.keystore file."
+              exit 1
+            fi
+
+            LOADED_ALIAS=""
+            LOADED_SPW=""
+            LOADED_KPW=""
+            for TRY_PW in "$SECRET_STORE_PASSWORD" "android" "yvgpscamUpload2026"; do
+              [ -z "$TRY_PW" ] && continue
+              ALIAS_FOUND=$(keytool -list -keystore candidate_source.jks -storepass "$TRY_PW" 2>/dev/null | awk -F', ' '/PrivateKeyEntry/{print $1; exit}')
+              if [ -n "$ALIAS_FOUND" ]; then
+                for TRY_KPW in "$SECRET_KEY_PASSWORD" "$TRY_PW" "android" "yvgpscamUpload2026"; do
+                  [ -z "$TRY_KPW" ] && continue
+                  if keytool -importkeystore -noprompt \
+                    -srckeystore candidate_source.jks -srcstorepass "$TRY_PW" -srcalias "$ALIAS_FOUND" -srckeypass "$TRY_KPW" \
+                    -destkeystore debug.keystore -deststorepass android -destalias androiddebugkey -destkeypass android >/dev/null 2>&1; then
+                    LOADED_ALIAS="$ALIAS_FOUND"
+                    LOADED_SPW="$TRY_PW"
+                    LOADED_KPW="$TRY_KPW"
+                    break
+                  fi
+                done
+              fi
+              [ -n "$LOADED_ALIAS" ] && break
+            done
+
+            if [ -z "$LOADED_ALIAS" ]; then
+              rm -f candidate_source.jks debug.keystore
+              echo "::error::${SRC_LABEL} is configured, but could not be unlocked. Check STORE_PASSWORD and KEY_PASSWORD GitHub Secrets."
+              exit 1
+            fi
+
+            keytool -importkeystore -noprompt \
+              -srckeystore debug.keystore -srcstorepass android -srcalias androiddebugkey -srckeypass android \
+              -destkeystore my-upload-key.jks -deststorepass "$STORE_PW" -destalias upload -destkeypass "$KEY_PW" >/dev/null 2>&1
+            rm -f candidate_source.jks
+            echo "Unified debug.keystore and my-upload-key.jks loaded from ${SRC_LABEL} (source alias: ${LOADED_ALIAS})."
+          else
+            echo "::warning::Neither KEYSTORE_BASE64 nor RELEASE_KEYSTORE_BASE64 is set — generating one shared keystore for this run."
+            keytool -genkeypair -noprompt -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            keytool -importkeystore -noprompt \
+              -srckeystore debug.keystore -srcstorepass android -srcalias androiddebugkey -srckeypass android \
+              -destkeystore my-upload-key.jks -deststorepass "$STORE_PW" -destalias upload -destkeypass "$KEY_PW" >/dev/null 2>&1
+          fi
+
+          DBG_SHA1=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | awk -F': ' '/SHA1:/{print $2; exit}')
+          REL_SHA1=$(keytool -list -v -keystore my-upload-key.jks -alias upload -storepass "$STORE_PW" -keypass "$KEY_PW" | awk -F': ' '/SHA1:/{print $2; exit}')
+          echo "Unified Debug APK SHA1:       $DBG_SHA1"
+          echo "Unified Release APK/AAB SHA1: $REL_SHA1"
+          if [ "$DBG_SHA1" != "$REL_SHA1" ]; then
+            echo "::error::Keystore SHA-1 mismatch detected ($DBG_SHA1 vs $REL_SHA1)!"
+            exit 1
+          fi
+
+          # Export PEM certificate for Google Play Console Upload Key Reset
+          keytool -export -rfc -keystore my-upload-key.jks -alias upload -storepass "$STORE_PW" -file upload_certificate.pem
+
+          echo "KEYSTORE_PATH=$PWD/my-upload-key.jks" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
+
+      - name: Inject API keys & Run CI Injector
+        env:
+          REPO: ${{ github.repository }}
+          WEB_CLIENT_ID: ${{ secrets.WEB_CLIENT_ID }}
+          GOOGLE_DRIVE_API_KEY: ${{ secrets.GOOGLE_DRIVE_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+        run: |
+          CERT_SHA1=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | awk -F': ' '/SHA1:/{gsub(/:/, "", $2); print tolower($2)}')
+          export CERT_SHA1
+
+          # Write .env so secrets-gradle-plugin resolves configured keys cleanly
+          : > .env
+          if [ -n "$MAPS_API_KEY" ]; then
+            printf "MAPS_API_KEY=%s\n" "$MAPS_API_KEY" >> .env
+          else
+            printf "MAPS_API_KEY=MY_MAPS_API_KEY\n" >> .env
+          fi
+          if [ -n "$GEMINI_API_KEY" ]; then
+            printf "GEMINI_API_KEY=%s\n" "$GEMINI_API_KEY" >> .env
+          fi
+
+          python3 .github/scripts/ci_injector.py
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+          cache-read-only: true
+
+      - name: Build Debug APK, Release APK & Play Console Release AAB
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          BUILD_NUM=${{ github.run_number }}
+          VERSION_NAME="1.1.${BUILD_NUM}"
+          echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          FEED_URL="https://github.com/${REPO}/releases/latest/download/update-manifest.json"
+          gradle clean assembleDebug assembleRelease bundleRelease --no-build-cache --no-configuration-cache \
+            -PAPP_VERSION_CODE=${BUILD_NUM} \
+            -PAPP_VERSION_NAME=${VERSION_NAME} \
+            -PUPDATE_MANIFEST_URL=${FEED_URL} \
+            -Djava.awt.headless=true
+
+      - name: Package Release AAB, APKs & Update Manifest
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          BUILD_NUM=${{ github.run_number }}
+          VER_NAME="1.1.${BUILD_NUM}"
+          DEBUG_APK_NAME="YVGPSCAM-v${VER_NAME}.apk"
+          RELEASE_APK_NAME="YVGPSCAM-v${VER_NAME}-release.apk"
+          RELEASE_AAB_NAME="YVGPSCAM-v${VER_NAME}-play-release.aab"
+
+          DEBUG_APK_FILE=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          RELEASE_APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          RELEASE_AAB_FILE=$(find app/build/outputs/bundle/release -name "*.aab" | head -n 1)
+
+          mkdir -p release-apk
+          cp "$DEBUG_APK_FILE" "release-apk/${DEBUG_APK_NAME}"
+          cp "$RELEASE_APK_FILE" "release-apk/${RELEASE_APK_NAME}"
+          cp "$RELEASE_AAB_FILE" "release-apk/${RELEASE_AAB_NAME}"
+          cp upload_certificate.pem "release-apk/upload_certificate.pem"
+
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=$(find "$SDK_DIR/build-tools" -name "apksigner" 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            DBG_OUT_SHA1=$("$APKSIGNER" verify --print-certs "release-apk/${DEBUG_APK_NAME}" | awk -F': ' '/SHA-1 digest:/{print tolower($NF); exit}')
+            REL_OUT_SHA1=$("$APKSIGNER" verify --print-certs "release-apk/${RELEASE_APK_NAME}" | awk -F': ' '/SHA-1 digest:/{print tolower($NF); exit}')
+            AAB_OUT_SHA1=$(keytool -printcert -jarfile "release-apk/${RELEASE_AAB_NAME}" | awk -F': ' '/SHA1:/{gsub(/:/, "", $NF); print tolower($NF); exit}')
+            echo "Verified output SHA1 -> APK=${DBG_OUT_SHA1} | ReleaseAPK=${REL_OUT_SHA1} | AAB=${AAB_OUT_SHA1}"
+            if [ -n "$DBG_OUT_SHA1" ] && [ -n "$REL_OUT_SHA1" ] && [ "$DBG_OUT_SHA1" != "$REL_OUT_SHA1" ]; then
+              echo "::error::Signed APK mismatch ($DBG_OUT_SHA1 vs $REL_OUT_SHA1)"
+              exit 1
+            fi
+            if [ -n "$DBG_OUT_SHA1" ] && [ -n "$AAB_OUT_SHA1" ] && [ "$DBG_OUT_SHA1" != "$AAB_OUT_SHA1" ]; then
+              echo "::error::Signed APK vs AAB mismatch ($DBG_OUT_SHA1 vs $AAB_OUT_SHA1)"
+              exit 1
+            fi
+          fi
+
+          RELEASE_NOTES=$(git log -1 --pretty=%s || echo "Automated APK & Play Console AAB build")
+          VER_CODE="$BUILD_NUM" VER_NAME="$VER_NAME" APK_FILE="$DEBUG_APK_NAME" REPO="$REPO" RELEASE_NOTES="$RELEASE_NOTES" python3 -c '
+          import json, os
+          m = {"versionCode": int(os.environ["VER_CODE"]), "versionName": os.environ["VER_NAME"], "tag": "v" + os.environ["VER_NAME"], "title": "YVGPSCAM v" + os.environ["VER_NAME"], "notes": os.environ["RELEASE_NOTES"], "apkUrl": "https://github.com/" + os.environ["REPO"] + "/releases/download/v" + os.environ["VER_NAME"] + "/" + os.environ["APK_FILE"], "releaseUrl": "https://github.com/" + os.environ["REPO"] + "/releases/tag/v" + os.environ["VER_NAME"]}
+          open("release-apk/update-manifest.json", "w").write(json.dumps(m, indent=2))
+          '
+          ls -lh release-apk/
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: YVGPSCAM-v${{ env.VERSION_NAME }}
+          path: |
+            release-apk/*.aab
+            release-apk/*.apk
+            release-apk/upload_certificate.pem
+
+      - name: Publish Play Console AAB, APKs & Manifest to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION_NAME }}
+          name: YVGPSCAM v${{ env.VERSION_NAME }}
+          body: |
+            Automated build from Google AI Studio push (Commit: ${{ github.sha }}).
+            - **Google Play Console Upload:** `YVGPSCAM-v${{ env.VERSION_NAME }}-play-release.aab`
+            - **Signed Release APK:** `YVGPSCAM-v${{ env.VERSION_NAME }}-release.apk`
+            - **Debug / Auto-Update APK:** `YVGPSCAM-v${{ env.VERSION_NAME }}.apk`
+            - **Upload Key Reset Certificate:** `upload_certificate.pem`
+          files: |
+            release-apk/YVGPSCAM-v${{ env.VERSION_NAME }}-play-release.aab
+            release-apk/YVGPSCAM-v${{ env.VERSION_NAME }}-release.apk
+            release-apk/YVGPSCAM-v${{ env.VERSION_NAME }}.apk
+            release-apk/update-manifest.json
+            release-apk/upload_certificate.pem
