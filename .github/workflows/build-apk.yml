@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APK & Play Console AAB
 
 on:
   workflow_dispatch:
@@ -39,6 +39,29 @@ jobs:
           fi
           keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep "SHA1:"
 
+      - name: Setup Release Upload Keystore (for Play Console .aab)
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          STORE_PW="${SECRET_STORE_PASSWORD:-yvgpscamUpload2026}"
+          KEY_PW="${SECRET_KEY_PASSWORD:-$STORE_PW}"
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | tr -d ' \n\r' | base64 -d > my-upload-key.jks 2>/dev/null || true
+          fi
+          if [ -s my-upload-key.jks ] && keytool -list -keystore my-upload-key.jks -storepass "$STORE_PW" -alias upload >/dev/null 2>&1; then
+            echo "Loaded permanent Play Console upload keystore from GitHub Secrets."
+          else
+            echo "::warning::RELEASE_KEYSTORE_BASE64 secret not configured — generating a bootstrap upload keystore (alias: upload). Save this keystore in GitHub Secrets (RELEASE_KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) for consistent Play Console updates."
+            rm -f my-upload-key.jks
+            keytool -genkeypair -noprompt -v -keystore my-upload-key.jks -storepass "$STORE_PW" -alias upload -keypass "$KEY_PW" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=YourView YVGPSCAM,O=YourView,L=Hyderabad,C=IN"
+          fi
+          echo "KEYSTORE_PATH=$PWD/my-upload-key.jks" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
+          keytool -list -v -keystore my-upload-key.jks -alias upload -storepass "$STORE_PW" -keypass "$KEY_PW" | grep -E "SHA1:|SHA256:"
+
       - name: Inject API keys & Run CI Injector
         env:
           REPO: ${{ github.repository }}
@@ -69,45 +92,67 @@ jobs:
           gradle-version: '9.3.1'
           cache-read-only: true
 
-      - name: Build Debug APK
+      - name: Build Debug APK, Release APK & Play Console Release AAB
         env:
           REPO: ${{ github.repository }}
         run: |
           BUILD_NUM=${{ github.run_number }}
           VERSION_NAME="1.1.${BUILD_NUM}"
-          echo "VERSION_NAME=${VERSION_NAME}" >> $GITHUB_ENV
+          echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
           FEED_URL="https://github.com/${REPO}/releases/latest/download/update-manifest.json"
-          gradle clean assembleDebug --no-build-cache --no-configuration-cache -PAPP_VERSION_CODE=${BUILD_NUM} -PAPP_VERSION_NAME=${VERSION_NAME} -PUPDATE_MANIFEST_URL=${FEED_URL} -Djava.awt.headless=true
+          gradle clean assembleDebug assembleRelease bundleRelease --no-build-cache --no-configuration-cache \
+            -PAPP_VERSION_CODE=${BUILD_NUM} \
+            -PAPP_VERSION_NAME=${VERSION_NAME} \
+            -PUPDATE_MANIFEST_URL=${FEED_URL} \
+            -Djava.awt.headless=true
 
-      - name: Rename APK & Generate Update Manifest
+      - name: Package Release AAB, APKs & Update Manifest
         env:
           REPO: ${{ github.repository }}
         run: |
           BUILD_NUM=${{ github.run_number }}
           VER_NAME="1.1.${BUILD_NUM}"
-          APK_NAME="YVGPSCAM-v${VER_NAME}.apk"
-          APK_FILE=$(find app/build/outputs/apk -name "*.apk" | head -n 1)
+          DEBUG_APK_NAME="YVGPSCAM-v${VER_NAME}.apk"
+          RELEASE_APK_NAME="YVGPSCAM-v${VER_NAME}-release.apk"
+          RELEASE_AAB_NAME="YVGPSCAM-v${VER_NAME}-play-release.aab"
+
+          DEBUG_APK_FILE=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          RELEASE_APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          RELEASE_AAB_FILE=$(find app/build/outputs/bundle/release -name "*.aab" | head -n 1)
+
           mkdir -p release-apk
-          cp "$APK_FILE" "release-apk/${APK_NAME}"
-          RELEASE_NOTES=$(git log -1 --pretty=%s || echo "Automated APK build")
-          VER_CODE="$BUILD_NUM" VER_NAME="$VER_NAME" APK_FILE="$APK_NAME" REPO="$REPO" RELEASE_NOTES="$RELEASE_NOTES" python3 -c '
+          cp "$DEBUG_APK_FILE" "release-apk/${DEBUG_APK_NAME}"
+          cp "$RELEASE_APK_FILE" "release-apk/${RELEASE_APK_NAME}"
+          cp "$RELEASE_AAB_FILE" "release-apk/${RELEASE_AAB_NAME}"
+
+          RELEASE_NOTES=$(git log -1 --pretty=%s || echo "Automated APK & Play Console AAB build")
+          VER_CODE="$BUILD_NUM" VER_NAME="$VER_NAME" APK_FILE="$DEBUG_APK_NAME" REPO="$REPO" RELEASE_NOTES="$RELEASE_NOTES" python3 -c '
           import json, os
           m = {"versionCode": int(os.environ["VER_CODE"]), "versionName": os.environ["VER_NAME"], "tag": "v" + os.environ["VER_NAME"], "title": "YVGPSCAM v" + os.environ["VER_NAME"], "notes": os.environ["RELEASE_NOTES"], "apkUrl": "https://github.com/" + os.environ["REPO"] + "/releases/download/v" + os.environ["VER_NAME"] + "/" + os.environ["APK_FILE"], "releaseUrl": "https://github.com/" + os.environ["REPO"] + "/releases/tag/v" + os.environ["VER_NAME"]}
           open("release-apk/update-manifest.json", "w").write(json.dumps(m, indent=2))
           '
+          ls -lh release-apk/
 
-      - name: Upload Build Artifact
+      - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: YVGPSCAM-v${{ env.VERSION_NAME }}
-          path: release-apk/*.apk
+          path: |
+            release-apk/*.aab
+            release-apk/*.apk
 
-      - name: Publish Direct APK & Manifest to GitHub Releases
+      - name: Publish Play Console AAB, APKs & Manifest to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION_NAME }}
           name: YVGPSCAM v${{ env.VERSION_NAME }}
-          body: "Automated APK build from Google AI Studio push (Commit: ${{ github.sha }})."
+          body: |
+            Automated build from Google AI Studio push (Commit: ${{ github.sha }}).
+            - **Google Play Console Upload:** `YVGPSCAM-v${{ env.VERSION_NAME }}-play-release.aab`
+            - **Signed Release APK:** `YVGPSCAM-v${{ env.VERSION_NAME }}-release.apk`
+            - **Debug / Auto-Update APK:** `YVGPSCAM-v${{ env.VERSION_NAME }}.apk`
           files: |
+            release-apk/YVGPSCAM-v${{ env.VERSION_NAME }}-play-release.aab
+            release-apk/YVGPSCAM-v${{ env.VERSION_NAME }}-release.apk
             release-apk/YVGPSCAM-v${{ env.VERSION_NAME }}.apk
             release-apk/update-manifest.json
