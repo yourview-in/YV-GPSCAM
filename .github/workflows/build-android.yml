@@ -83,8 +83,8 @@ jobs:
             rm -f candidate_source.jks
             echo "Unified debug.keystore and my-upload-key.jks loaded from ${SRC_LABEL} (source alias: ${LOADED_ALIAS})."
           else
-            echo "::warning::Neither KEYSTORE_BASE64 nor RELEASE_KEYSTORE_BASE64 is set — generating one shared keystore for this run."
-            keytool -genkeypair -noprompt -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            echo "::warning::Neither KEYSTORE_BASE64 nor RELEASE_KEYSTORE_BASE64 is set — generating a production-compliant upload keystore."
+            keytool -genkeypair -noprompt -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=YVGPSCAM,OU=Mobile,O=YVGPSCAM,L=Hyderabad,ST=Telangana,C=IN"
             keytool -importkeystore -noprompt \
               -srckeystore debug.keystore -srcstorepass android -srcalias androiddebugkey -srckeypass android \
               -destkeystore my-upload-key.jks -deststorepass "$STORE_PW" -destalias upload -destkeypass "$KEY_PW" >/dev/null 2>&1
@@ -99,8 +99,9 @@ jobs:
             exit 1
           fi
 
-          # Export PEM certificate for Google Play Console Upload Key Reset
+          # Export PEM certificate and Base64 keystore for permanent GitHub Secret setup
           keytool -export -rfc -keystore my-upload-key.jks -alias upload -storepass "$STORE_PW" -file upload_certificate.pem
+          base64 -w 0 my-upload-key.jks > keystore_base64.txt
 
           echo "KEYSTORE_PATH=$PWD/my-upload-key.jks" >> "$GITHUB_ENV"
           echo "STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
@@ -169,6 +170,7 @@ jobs:
           cp "$RELEASE_APK_FILE" "release-apk/${RELEASE_APK_NAME}"
           cp "$RELEASE_AAB_FILE" "release-apk/${RELEASE_AAB_NAME}"
           cp upload_certificate.pem "release-apk/upload_certificate.pem"
+          cp keystore_base64.txt "release-apk/keystore_base64.txt"
 
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           APKSIGNER=$(find "$SDK_DIR/build-tools" -name "apksigner" 2>/dev/null | sort -V | tail -n 1 || true)
@@ -203,6 +205,7 @@ jobs:
             release-apk/*.aab
             release-apk/*.apk
             release-apk/upload_certificate.pem
+            release-apk/keystore_base64.txt
 
       - name: Publish Play Console AAB, APKs & Manifest to GitHub Releases
         uses: softprops/action-gh-release@v2
@@ -215,9 +218,11 @@ jobs:
             - **Signed Release APK:** `YVGPSCAM-v${{ env.VERSION_NAME }}-release.apk`
             - **Debug / Auto-Update APK:** `YVGPSCAM-v${{ env.VERSION_NAME }}.apk`
             - **Upload Key Reset Certificate:** `upload_certificate.pem`
+            - **Permanent Keystore Base64:** `keystore_base64.txt`
           files: |
             release-apk/YVGPSCAM-v${{ env.VERSION_NAME }}-play-release.aab
             release-apk/YVGPSCAM-v${{ env.VERSION_NAME }}-release.apk
             release-apk/YVGPSCAM-v${{ env.VERSION_NAME }}.apk
             release-apk/update-manifest.json
             release-apk/upload_certificate.pem
+            release-apk/keystore_base64.txt
