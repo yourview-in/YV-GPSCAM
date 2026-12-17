@@ -29,6 +29,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
@@ -70,6 +71,7 @@ fun AdBannerSlot(
     val density = LocalDensity.current
     val isInspectionMode = LocalInspectionMode.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val isAdsSdkReady by AppAdManager.sdkReady.collectAsStateWithLifecycle()
 
     val containerBg = if (darkSurface) {
         Color(0xFF0A0D12)
@@ -116,7 +118,7 @@ fun AdBannerSlot(
                     .height(measuredHeightDp),
                 contentAlignment = Alignment.Center
             ) {
-                if (!isInspectionMode && adaptiveSize != null) {
+                if (!isInspectionMode && adaptiveSize != null && isAdsSdkReady) {
                     var adViewRef by remember(placementId, availableWidthDp) { mutableStateOf<AdView?>(null) }
 
                     DisposableEffect(lifecycleOwner, placementId, availableWidthDp) {

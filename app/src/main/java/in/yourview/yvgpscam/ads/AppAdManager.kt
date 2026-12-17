@@ -15,7 +15,12 @@ import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -48,6 +53,8 @@ object AppAdManager {
     @Volatile private var cachedInterstitial: InterstitialAd? = null
     @Volatile private var isLoadingFullscreen: Boolean = false
     @Volatile private var isShowingFullscreen: Boolean = false
+    private val _sdkReady = MutableStateFlow(false)
+    val sdkReady: StateFlow<Boolean> = _sdkReady.asStateFlow()
 
     fun initialize(context: Context, nowMs: Long = SystemClock.elapsedRealtime()) {
         if (appStartElapsedMs == 0L) {
@@ -59,10 +66,23 @@ object AppAdManager {
         val appContext = context.applicationContext
         initScope.launch {
             runCatching {
+                File(appContext.cacheDir, "WebView/Default/HTTP Cache/Code Cache/js").mkdirs()
+                File(appContext.cacheDir, "WebView/Default/HTTP Cache/Code Cache/wasm").mkdirs()
+            }
+            val started = runCatching {
                 MobileAds.initialize(appContext) {
+                    _sdkReady.value = true
                     mainHandler.post {
                         preloadFullscreenAd(appContext)
                     }
+                }
+            }.isSuccess
+            if (!started) {
+                _sdkReady.value = true
+            } else {
+                delay(4000L)
+                if (!_sdkReady.value) {
+                    _sdkReady.value = true
                 }
             }
         }
@@ -70,6 +90,7 @@ object AppAdManager {
 
     internal fun resetStateForTests(startTimeMs: Long = 0L) {
         initialized.set(false)
+        _sdkReady.value = false
         appStartElapsedMs = startTimeMs
         lastFullscreenShownMs = 0L
         transitionCountSinceLastAd = 0

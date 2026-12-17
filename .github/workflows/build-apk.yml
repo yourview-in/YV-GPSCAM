@@ -66,8 +66,8 @@ jobs:
 
       - name: Setup Release Upload Keystore (for Play Console .aab & Release APK)
         env:
-          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
@@ -75,13 +75,12 @@ jobs:
           KEY_PW="${SECRET_KEY_PASSWORD:-$STORE_PW}"
           rm -f my-upload-key.jks candidate_release.jks
 
-          # Prefer explicit RELEASE_KEYSTORE_BASE64 if provided; otherwise reuse KEYSTORE_BASE64
-          # for both Release APK and Play Console Release AAB signing.
-          ACTIVE_B64="${RELEASE_KEYSTORE_BASE64:-$KEYSTORE_BASE64}"
-          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
-            SRC_LABEL="RELEASE_KEYSTORE_BASE64"
-          elif [ -n "$KEYSTORE_BASE64" ]; then
+          # Always use KEYSTORE_BASE64 first so APK, release APK, and AAB share the exact same key
+          ACTIVE_B64="${KEYSTORE_BASE64:-$RELEASE_KEYSTORE_BASE64}"
+          if [ -n "$KEYSTORE_BASE64" ]; then
             SRC_LABEL="KEYSTORE_BASE64"
+          elif [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+            SRC_LABEL="RELEASE_KEYSTORE_BASE64"
           else
             SRC_LABEL=""
           fi
@@ -91,7 +90,6 @@ jobs:
           fi
 
           if [ -s candidate_release.jks ] && keytool -list -keystore candidate_release.jks -storepass "$STORE_PW" -alias upload >/dev/null 2>&1; then
-            # Verify key password matches KEY_PW (copy with normalized keypass if needed)
             if keytool -importkeystore -noprompt \
               -srckeystore candidate_release.jks -srcstorepass "$STORE_PW" -srcalias upload -srckeypass "$KEY_PW" \
               -destkeystore my-upload-key.jks -deststorepass "$STORE_PW" -destalias upload -destkeypass "$KEY_PW" >/dev/null 2>&1; then
@@ -99,7 +97,7 @@ jobs:
             else
               mv candidate_release.jks my-upload-key.jks
             fi
-            echo "Loaded permanent release upload keystore (alias: upload) from ${SRC_LABEL}."
+            echo "Loaded release upload keystore (alias: upload) from ${SRC_LABEL}."
           elif [ -s candidate_release.jks ]; then
             CONVERTED=0
             for TRY_PW in "$SECRET_STORE_PASSWORD" "android" "yvgpscamUpload2026"; do
@@ -120,18 +118,29 @@ jobs:
             done
             rm -f candidate_release.jks
             if [ "$CONVERTED" -eq 1 ]; then
-              echo "Loaded permanent release signing key (SHA-1 preserved as alias upload) from ${SRC_LABEL}."
+              echo "Loaded unified signing key (SHA-1 preserved as alias upload) from ${SRC_LABEL}."
             fi
           fi
 
           if [ ! -s my-upload-key.jks ] || ! keytool -list -keystore my-upload-key.jks -storepass "$STORE_PW" -alias upload >/dev/null 2>&1; then
-            echo "::warning::Neither RELEASE_KEYSTORE_BASE64 nor KEYSTORE_BASE64 provided a usable keystore — generating a bootstrap upload keystore (alias: upload)."
-            rm -f my-upload-key.jks candidate_release.jks
-            keytool -genkeypair -noprompt -v -keystore my-upload-key.jks -storepass "$STORE_PW" -alias upload -keypass "$KEY_PW" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=YourView YVGPSCAM,O=YourView,L=Hyderabad,C=IN"
+            if [ -s debug.keystore ] && keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              echo "Adapting generated debug.keystore so APK, release APK, and AAB share one SHA-1 in this run."
+              keytool -importkeystore -noprompt \
+                -srckeystore debug.keystore -srcstorepass android -srcalias androiddebugkey -srckeypass android \
+                -destkeystore my-upload-key.jks -deststorepass "$STORE_PW" -destalias upload -destkeypass "$KEY_PW"
+            else
+              echo "::warning::KEYSTORE_BASE64 secret not configured — generating bootstrap upload keystore (alias: upload)."
+              rm -f my-upload-key.jks candidate_release.jks
+              keytool -genkeypair -noprompt -v -keystore my-upload-key.jks -storepass "$STORE_PW" -alias upload -keypass "$KEY_PW" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=YourView YVGPSCAM,O=YourView,L=Hyderabad,C=IN"
+            fi
           fi
           echo "KEYSTORE_PATH=$PWD/my-upload-key.jks" >> "$GITHUB_ENV"
           echo "STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
           echo "KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
+          DBG_SHA1=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | awk -F': ' '/SHA1:/{print $2; exit}')
+          REL_SHA1=$(keytool -list -v -keystore my-upload-key.jks -alias upload -storepass "$STORE_PW" -keypass "$KEY_PW" | awk -F': ' '/SHA1:/{print $2; exit}')
+          echo "APK (debug) SHA1:          $DBG_SHA1"
+          echo "Release APK & AAB SHA1:    $REL_SHA1"
           keytool -list -v -keystore my-upload-key.jks -alias upload -storepass "$STORE_PW" -keypass "$KEY_PW" | grep -E "SHA1:|SHA256:"
 
       - name: Inject API keys & Run CI Injector
