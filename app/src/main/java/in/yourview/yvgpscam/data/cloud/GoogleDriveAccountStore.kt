@@ -2,9 +2,11 @@ package `in`.yourview.yvgpscam.data.cloud
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -12,7 +14,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 private val Context.driveAccountDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "yv_google_drive_account"
+    name = "yv_google_drive_account",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
 
 data class GoogleAccountProfile(

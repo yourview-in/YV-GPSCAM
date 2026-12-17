@@ -163,7 +163,7 @@ class AppUpdateCoordinator(
         }
     }
 
-    fun checkAndRecordInstalledVersionChange(openedFromReceiver: Boolean): String? {
+    fun checkAndRecordInstalledVersionChange(openedFromReceiver: Boolean): String? = runCatching {
         val installed = resolveInstalledBuildInfo(appContext)
         val prevCode = prefs.getInt(KEY_LAST_SEEN_VERSION_CODE, -1)
         val prevName = prefs.getString(KEY_LAST_SEEN_VERSION_NAME, "").orEmpty()
@@ -179,10 +179,10 @@ class AppUpdateCoordinator(
         if (openedFromReceiver || hasChanged) {
             val message = "YVGPSCAM updated to v${installed.versionName} (Build ${installed.versionCode})"
             _postUpdateBanner.value = message
-            return message
+            return@runCatching message
         }
-        return null
-    }
+        null
+    }.getOrNull()
 
     fun clearPostUpdateBanner() {
         _postUpdateBanner.value = null
@@ -190,7 +190,7 @@ class AppUpdateCoordinator(
 
     fun setAutoPushEnabled(enabled: Boolean) {
         _autoPushEnabled.value = enabled
-        prefs.edit().putBoolean(KEY_AUTO_PUSH_ENABLED, enabled).apply()
+        runCatching { prefs.edit().putBoolean(KEY_AUTO_PUSH_ENABLED, enabled).apply() }
         if (enabled) {
             schedulePeriodicUpdateChecks()
         } else {
@@ -200,12 +200,12 @@ class AppUpdateCoordinator(
 
     fun setAutoOpenAfterUpdateEnabled(enabled: Boolean) {
         _autoOpenAfterUpdateEnabled.value = enabled
-        prefs.edit().putBoolean(KEY_AUTO_OPEN_AFTER_UPDATE, enabled).apply()
+        runCatching { prefs.edit().putBoolean(KEY_AUTO_OPEN_AFTER_UPDATE, enabled).apply() }
     }
 
     fun setManifestFeedUrl(url: String) {
         val clean = url.trim()
-        prefs.edit().putString(KEY_MANIFEST_FEED_URL, clean).apply()
+        runCatching { prefs.edit().putString(KEY_MANIFEST_FEED_URL, clean).apply() }
         _manifestFeedUrl.value = clean.ifBlank { BuildConfig.DEFAULT_UPDATE_MANIFEST_URL }
         if (_manifestFeedUrl.value.startsWith("https://", ignoreCase = true)) {
             checkForUpdates(forceShowIfDismissed = true)
@@ -213,26 +213,30 @@ class AppUpdateCoordinator(
     }
 
     fun schedulePeriodicUpdateChecks() {
-        if (!_autoPushEnabled.value) return
-        val scheduler = appContext.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
-        val existing = scheduler.allPendingJobs.any { it.id == JOB_ID_PERIODIC_UPDATE }
-        if (existing) return
+        runCatching {
+            if (!_autoPushEnabled.value) return
+            val scheduler = appContext.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
+            val existing = scheduler.allPendingJobs.any { it.id == JOB_ID_PERIODIC_UPDATE }
+            if (existing) return
 
-        val component = ComponentName(appContext, AppUpdateCheckJobService::class.java)
-        val jobBuilder = JobInfo.Builder(JOB_ID_PERIODIC_UPDATE, component)
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-            .setPeriodic(TimeUnit.HOURS.toMillis(6))
-            .setPersisted(false)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            jobBuilder.setRequiresBatteryNotLow(true)
+            val component = ComponentName(appContext, AppUpdateCheckJobService::class.java)
+            val jobBuilder = JobInfo.Builder(JOB_ID_PERIODIC_UPDATE, component)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(TimeUnit.HOURS.toMillis(6))
+                .setPersisted(false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                jobBuilder.setRequiresBatteryNotLow(true)
+            }
+            val jobInfo = jobBuilder.build()
+            scheduler.schedule(jobInfo)
         }
-        val jobInfo = jobBuilder.build()
-        runCatching { scheduler.schedule(jobInfo) }
     }
 
     fun cancelPeriodicUpdateChecks() {
-        val scheduler = appContext.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
-        runCatching { scheduler.cancel(JOB_ID_PERIODIC_UPDATE) }
+        runCatching {
+            val scheduler = appContext.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
+            scheduler.cancel(JOB_ID_PERIODIC_UPDATE)
+        }
     }
 
     fun checkForUpdates(

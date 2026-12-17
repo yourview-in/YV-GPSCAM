@@ -66,6 +66,7 @@ fun AdBannerSlot(
     }
 
     val context = LocalContext.current
+    val hostContext = remember(context) { context.findActivity() ?: context }
     val density = LocalDensity.current
     val isInspectionMode = LocalInspectionMode.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -89,17 +90,17 @@ fun AdBannerSlot(
             .testTag("ad_banner_slot_$placementId")
     ) {
         val availableWidthDp = maxWidth.value.toInt().coerceAtLeast(280)
-        val adaptiveSize = remember(context, availableWidthDp, isInspectionMode) {
+        val adaptiveSize = remember(hostContext, availableWidthDp, isInspectionMode) {
             if (isInspectionMode) {
                 null
             } else {
                 runCatching {
-                    AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, availableWidthDp)
+                    AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(hostContext, availableWidthDp)
                 }.getOrNull()
             }
         }
-        val measuredHeightDp = remember(adaptiveSize, context, density, availableWidthDp) {
-            val px = runCatching { adaptiveSize?.getHeightInPixels(context) ?: 0 }.getOrDefault(0)
+        val measuredHeightDp = remember(adaptiveSize, hostContext, density, availableWidthDp) {
+            val px = runCatching { adaptiveSize?.getHeightInPixels(hostContext) ?: 0 }.getOrDefault(0)
             if (px > 0) {
                 with(density) { px.toDp() }.coerceIn(50.dp, 90.dp)
             } else {
@@ -136,8 +137,9 @@ fun AdBannerSlot(
 
                     AndroidView(
                         factory = { ctx ->
+                            val viewContext = ctx.findActivity() ?: hostContext
                             runCatching {
-                                AdView(ctx).apply {
+                                AdView(viewContext).apply {
                                     setAdSize(adaptiveSize)
                                     adUnitId = AdSlotConfig.BANNER_AD_UNIT_ID
                                     adListener = object : AdListener() {
@@ -150,7 +152,7 @@ fun AdBannerSlot(
                                     adViewRef = created
                                 }
                             }.getOrElse {
-                                android.view.View(ctx)
+                                android.view.View(viewContext)
                             }
                         },
                         modifier = Modifier.fillMaxSize()

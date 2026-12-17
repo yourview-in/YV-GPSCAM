@@ -50,8 +50,9 @@ class LocationTelemetryManager @JvmOverloads constructor(
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val fusedClient: FusedLocationProviderClient =
-        LocationServices.getFusedLocationProviderClient(context)
+    private val fusedClient: FusedLocationProviderClient? by lazy {
+        runCatching { LocationServices.getFusedLocationProviderClient(context) }.getOrNull()
+    }
     private val systemLocationManager: LocationManager? =
         context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
     private val sensorManager: SensorManager? =
@@ -68,7 +69,9 @@ class LocationTelemetryManager @JvmOverloads constructor(
     private val _horizonTiltDegrees = MutableStateFlow(0f to 0f)
     val horizonTiltDegrees: StateFlow<Pair<Float, Float>> = _horizonTiltDegrees.asStateFlow()
 
-    private val _isDeviceLocationEnabled = MutableStateFlow(checkDeviceLocationEnabled())
+    private val _isDeviceLocationEnabled = MutableStateFlow(
+        runCatching { checkDeviceLocationEnabled() }.getOrDefault(true)
+    )
     val isDeviceLocationEnabled: StateFlow<Boolean> = _isDeviceLocationEnabled.asStateFlow()
 
     private val httpClient: okhttp3.OkHttpClient by lazy {
@@ -293,14 +296,15 @@ class LocationTelemetryManager @JvmOverloads constructor(
 
         // 3. Register Play Services FusedLocationProviderClient with waitForAccurateLocation = false
         runCatching {
-            fusedClient.lastLocation.addOnSuccessListener { lastLoc ->
+            val client = fusedClient ?: return@runCatching
+            client.lastLocation.addOnSuccessListener { lastLoc ->
                 if (lastLoc != null) handleNewLocation(lastLoc)
             }
             val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2000L)
                 .setMinUpdateIntervalMillis(1000L)
                 .setWaitForAccurateLocation(false)
                 .build()
-            fusedClient.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
+            client.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
         }
 
         // 4. Trigger immediate high-accuracy single fix across Fused + native GPS
@@ -384,10 +388,11 @@ class LocationTelemetryManager @JvmOverloads constructor(
     @SuppressLint("MissingPermission")
     private fun requestActiveSingleFix() {
         runCatching {
+            val client = fusedClient ?: return@runCatching
             currentFusedCancellation?.cancel()
             val cts = CancellationTokenSource()
             currentFusedCancellation = cts
-            fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
+            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
                 .addOnSuccessListener { loc ->
                     if (loc != null) handleNewLocation(loc)
                 }
@@ -421,7 +426,7 @@ class LocationTelemetryManager @JvmOverloads constructor(
         isLocationStarted = false
         currentFusedCancellation?.cancel()
         currentNativeCancellation?.cancel()
-        runCatching { fusedClient.removeLocationUpdates(locationCallback) }
+        runCatching { fusedClient?.removeLocationUpdates(locationCallback) }
         runCatching { systemLocationManager?.removeUpdates(nativeLocationListener) }
         runCatching { systemLocationManager?.unregisterGnssStatusCallback(gnssStatusCallback) }
     }

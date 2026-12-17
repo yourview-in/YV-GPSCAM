@@ -2,9 +2,11 @@ package `in`.yourview.yvgpscam.data.local
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -29,7 +31,10 @@ import `in`.yourview.yvgpscam.data.model.VolumeButtonAction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.stampDataStore: DataStore<Preferences> by preferencesDataStore(name = "yvgpscam_stamp_prefs")
+private val Context.stampDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "yvgpscam_stamp_prefs",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
 
 class StampPreferencesRepository(private val context: Context) {
 

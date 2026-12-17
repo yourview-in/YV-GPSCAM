@@ -87,9 +87,11 @@ class AuditFixesTest {
         assertTrue(hiCtx.getString(R.string.settings_title) != "Settings")
         assertTrue(frCtx.getString(R.string.settings_title) != "Settings")
 
-        // Critical: wrapping for localization must NOT strip Activity resolution for CredentialManager / OAuth
+        // Critical: wrapping for localization must preserve Activity AND base AssetManager for WebView/AdView/CredentialManager
         assertSame(activity, hiCtx.findActivity())
         assertSame(activity, frCtx.findActivity())
+        assertSame(activity.assets, hiCtx.assets)
+        assertSame(activity.assets, frCtx.assets)
 
         // Restore default English locale for subsequent tests
         LocaleHelper.applyLocaleToContext(activity, "English")

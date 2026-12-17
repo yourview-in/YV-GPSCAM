@@ -1,7 +1,9 @@
 package `in`.yourview.yvgpscam.camera
 
+import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCharacteristics
 import android.media.CamcorderProfile
+import android.media.EncoderProfiles
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaRecorder
@@ -75,21 +77,36 @@ object CameraVideoCapabilityHelper {
         val cameraId = runCatching { c2Info.cameraId }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
             ?: return emptyList()
         val numericId = cameraId.toIntOrNull()
-        val recorderSizes = runCatching {
+        val streamMap = runCatching {
             c2Info.getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                ?.getOutputSizes(MediaRecorder::class.java)
-                ?.toList()
-                .orEmpty()
+        }.getOrNull() ?: return emptyList()
+
+        val recorderSizes = runCatching {
+            streamMap.getOutputSizes(MediaRecorder::class.java)?.toList().orEmpty()
+        }.getOrDefault(emptyList())
+        val privateSizes = runCatching {
+            streamMap.getOutputSizes(ImageFormat.PRIVATE)?.toList().orEmpty()
         }.getOrDefault(emptyList())
 
-        if (recorderSizes.isEmpty()) return emptyList()
+        if (recorderSizes.isEmpty() || privateSizes.isEmpty()) return emptyList()
 
         return CAMERA_X_PROFILE_QUALITIES.toList().mapNotNull { profileQuality ->
             val mappedQuality = qualityForCamcorderProfile(profileQuality) ?: return@mapNotNull null
             val supported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                checkApi31EncoderProfilesWithSizes(cameraId, numericId, profileQuality, recorderSizes)
+                checkApi31EncoderProfilesWithSizes(
+                    cameraId = cameraId,
+                    numericId = numericId,
+                    quality = profileQuality,
+                    recorderSizes = recorderSizes,
+                    privateSizes = privateSizes
+                )
             } else {
-                numericId != null && checkLegacyCamcorderProfileWithSizes(numericId, profileQuality, recorderSizes)
+                numericId != null && checkLegacyCamcorderProfileWithSizes(
+                    cameraId = numericId,
+                    quality = profileQuality,
+                    recorderSizes = recorderSizes,
+                    privateSizes = privateSizes
+                )
             }
             if (supported) mappedQuality else null
         }
@@ -131,7 +148,8 @@ object CameraVideoCapabilityHelper {
             cameraId = cameraId,
             numericId = cameraId.toIntOrNull(),
             quality = quality,
-            recorderSizes = null
+            recorderSizes = null,
+            privateSizes = null
         )
     }
 
@@ -139,7 +157,8 @@ object CameraVideoCapabilityHelper {
         cameraId: String,
         numericId: Int?,
         quality: Int,
-        recorderSizes: List<Size>?
+        recorderSizes: List<Size>?,
+        privateSizes: List<Size>?
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
         // Always check CamcorderProfile.hasProfile before CamcorderProfile.getAll so native
@@ -148,10 +167,23 @@ object CameraVideoCapabilityHelper {
             return false
         }
         val profiles = runCatching { CamcorderProfile.getAll(cameraId, quality) }.getOrNull() ?: return false
+        val audioProfiles = profiles.audioProfiles
+        val audioValid = audioProfiles.isEmpty() || audioProfiles.any { ap ->
+            ap.sampleRate > 0 && ap.channels > 0 && ap.bitrate > 0
+        }
+        if (!audioValid) return false
+
         return profiles.videoProfiles.any { vp ->
-            val sizeSupported = recorderSizes == null ||
+            val recorderMatch = recorderSizes == null ||
                 recorderSizes.any { it.width == vp.width && it.height == vp.height }
-            sizeSupported && isVideoEncoderSupported(
+            val privateMatch = privateSizes == null ||
+                privateSizes.any { it.width == vp.width && it.height == vp.height }
+            val sdrMatch = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                vp.bitDepth == 8 && vp.hdrFormat == EncoderProfiles.VideoProfile.HDR_NONE
+            } else {
+                true
+            }
+            recorderMatch && privateMatch && sdrMatch && isVideoEncoderSupported(
                 mediaType = vp.mediaType,
                 width = vp.width,
                 height = vp.height,
@@ -163,22 +195,30 @@ object CameraVideoCapabilityHelper {
 
     @Suppress("DEPRECATION")
     private fun checkLegacyCamcorderProfile(cameraId: Int, quality: Int): Boolean {
-        return checkLegacyCamcorderProfileWithSizes(cameraId, quality, recorderSizes = null)
+        return checkLegacyCamcorderProfileWithSizes(
+            cameraId = cameraId,
+            quality = quality,
+            recorderSizes = null,
+            privateSizes = null
+        )
     }
 
     @Suppress("DEPRECATION")
     private fun checkLegacyCamcorderProfileWithSizes(
         cameraId: Int,
         quality: Int,
-        recorderSizes: List<Size>?
+        recorderSizes: List<Size>?,
+        privateSizes: List<Size>?
     ): Boolean {
         if (!runCatching { CamcorderProfile.hasProfile(cameraId, quality) }.getOrDefault(false)) {
             return false
         }
         val profile = runCatching { CamcorderProfile.get(cameraId, quality) }.getOrNull() ?: return false
-        val sizeSupported = recorderSizes == null ||
+        val recorderMatch = recorderSizes == null ||
             recorderSizes.any { it.width == profile.videoFrameWidth && it.height == profile.videoFrameHeight }
-        if (!sizeSupported) return false
+        val privateMatch = privateSizes == null ||
+            privateSizes.any { it.width == profile.videoFrameWidth && it.height == profile.videoFrameHeight }
+        if (!recorderMatch || !privateMatch) return false
         val mediaType = when (profile.videoCodec) {
             MediaRecorder.VideoEncoder.H264 -> MediaFormat.MIMETYPE_VIDEO_AVC
             MediaRecorder.VideoEncoder.HEVC -> MediaFormat.MIMETYPE_VIDEO_HEVC

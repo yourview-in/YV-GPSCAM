@@ -3,7 +3,6 @@ package `in`.yourview.yvgpscam.util
 import android.app.LocaleManager
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.res.AssetManager
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Build
@@ -30,7 +29,7 @@ object LocaleHelper {
         else -> "English"
     }
 
-    fun applyLocaleToContext(base: Context, languageName: String): Context {
+    fun applyLocaleToContext(base: Context, languageName: String): Context = runCatching {
         val tag = languageTagForName(languageName)
         val locale = Locale.forLanguageTag(tag)
         Locale.setDefault(locale)
@@ -40,8 +39,8 @@ object LocaleHelper {
             setLayoutDirection(locale)
         }
         val localized = base.createConfigurationContext(config)
-        return LocalizedContextWrapper(base, localized)
-    }
+        LocalizedContextWrapper(base, localized)
+    }.getOrElse { base }
 
     fun syncSystemPerAppLocale(context: Context, languageName: String) {
         val tag = languageTagForName(languageName)
@@ -60,6 +59,5 @@ object LocaleHelper {
         private val configContext: Context
     ) : ContextWrapper(base) {
         override fun getResources(): Resources = configContext.resources
-        override fun getAssets(): AssetManager = configContext.assets
     }
 }

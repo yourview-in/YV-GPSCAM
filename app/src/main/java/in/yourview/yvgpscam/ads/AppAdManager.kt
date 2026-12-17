@@ -2,6 +2,8 @@ package `in`.yourview.yvgpscam.ads
 
 import android.app.Activity
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.AdRequest
@@ -10,6 +12,10 @@ import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
 import com.google.android.gms.ads.interstitial.InterstitialAd
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -33,13 +39,15 @@ object AppAdManager {
     const val MIN_TRANSITIONS_BEFORE_AD = 3
 
     private val initialized = AtomicBoolean(false)
+    private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var appStartElapsedMs: Long = 0L
     private var lastFullscreenShownMs: Long = 0L
     private var transitionCountSinceLastAd: Int = 0
 
-    private var cachedInterstitial: InterstitialAd? = null
-    private var isLoadingFullscreen: Boolean = false
-    private var isShowingFullscreen: Boolean = false
+    @Volatile private var cachedInterstitial: InterstitialAd? = null
+    @Volatile private var isLoadingFullscreen: Boolean = false
+    @Volatile private var isShowingFullscreen: Boolean = false
 
     fun initialize(context: Context, nowMs: Long = SystemClock.elapsedRealtime()) {
         if (appStartElapsedMs == 0L) {
@@ -49,9 +57,13 @@ object AppAdManager {
             return
         }
         val appContext = context.applicationContext
-        runCatching {
-            MobileAds.initialize(appContext) {
-                preloadFullscreenAd(appContext)
+        initScope.launch {
+            runCatching {
+                MobileAds.initialize(appContext) {
+                    mainHandler.post {
+                        preloadFullscreenAd(appContext)
+                    }
+                }
             }
         }
     }
@@ -102,6 +114,11 @@ object AppAdManager {
     }
 
     fun preloadFullscreenAd(context: Context) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            val appContext = context.applicationContext
+            mainHandler.post { preloadFullscreenAd(appContext) }
+            return
+        }
         if (isLoadingFullscreen || cachedInterstitial != null) {
             return
         }

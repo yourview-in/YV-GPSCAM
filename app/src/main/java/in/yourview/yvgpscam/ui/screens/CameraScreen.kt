@@ -1313,7 +1313,7 @@ fun CameraScreen(
                 imageCapture,
                 resolutionSelector
             ) {
-                val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+                val cameraProviderFuture = ProcessCameraProvider.getInstance(context.applicationContext)
                 cameraProviderFuture.addListener({
                     runCatching {
                         val provider = cameraProviderFuture.get()
@@ -1346,14 +1346,21 @@ fun CameraScreen(
                         } else {
                             emptyList()
                         }
+                        val hasVideoCapabilities = supportedQualities.isNotEmpty()
+                        val supportsFourStreams =
+                            CameraVideoCapabilityHelper.supportsConcurrentFourUseCases(targetCameraInfo)
+                        val shouldBindVideoUseCase = hasVideoCapabilities && (
+                            hudState.captureMode == CameraCaptureMode.VIDEO || supportsFourStreams
+                        )
 
-                        val effectiveVideoCapture = if (supportedQualities.isNotEmpty()) {
+                        val effectiveVideoCapture = if (shouldBindVideoUseCase) {
                             val qualitySelector = CameraVideoCapabilityHelper.buildQualitySelector(
                                 desired = stampConfig.videoQuality,
                                 supportedQualities = supportedQualities
                             )
                             val recorder = Recorder.Builder()
                                 .setQualitySelector(qualitySelector)
+                                .setVideoCapabilitiesSource(Recorder.VIDEO_CAPABILITIES_SOURCE_CODEC_CAPABILITIES)
                                 .build()
                             VideoCapture.Builder(recorder)
                                 .setDynamicRange(DynamicRange.SDR)
@@ -1363,9 +1370,9 @@ fun CameraScreen(
                             null
                         }
 
-                        isVideoCaptureSupportedForLens = effectiveVideoCapture != null
+                        isVideoCaptureSupportedForLens = hasVideoCapabilities
                         boundVideoCapture = effectiveVideoCapture
-                        if (effectiveVideoCapture == null) {
+                        if (!hasVideoCapabilities) {
                             pendingStartQuickVideo = false
                             pendingQuickVideoFromLongPress = false
                         }
@@ -1428,8 +1435,6 @@ fun CameraScreen(
                                 }
                             }
                             if (effectiveVideoCapture != null) {
-                                val supportsFourStreams =
-                                    CameraVideoCapabilityHelper.supportsConcurrentFourUseCases(targetCameraInfo)
                                 val fourStreamBound = if (supportsFourStreams) {
                                     runCatching {
                                         isVideoBoundWithCamera = true

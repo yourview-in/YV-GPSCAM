@@ -144,19 +144,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
-            requestedOrientation = resolveScreenOrientationForRoute(isMainCameraPage = true)
+            runCatching {
+                requestedOrientation = resolveScreenOrientationForRoute(isMainCameraPage = true)
+            }
         }
-        enableEdgeToEdge()
+        runCatching { enableEdgeToEdge() }
         applyAppImmersiveFullScreen(window, immersive = true, isDarkTheme = currentIsDarkTheme)
         val container = YvGpsCamContainer(applicationContext)
-        AppAdManager.initialize(applicationContext)
-        container.autoSyncCoordinator.start()
-        container.appUpdateCoordinator.schedulePeriodicUpdateChecks()
         val openedFromUpdateNotification =
             intent?.getBooleanExtra(`in`.yourview.yvgpscam.util.AppUpdateCoordinator.EXTRA_OPEN_UPDATE_POPUP, false) == true
         val openedAfterPackageReplace =
             intent?.getBooleanExtra(`in`.yourview.yvgpscam.util.AppUpdateCoordinator.EXTRA_POST_UPDATE_LAUNCH, false) == true
-        container.appUpdateCoordinator.checkAndRecordInstalledVersionChange(openedAfterPackageReplace)
         if (openedFromUpdateNotification) {
             notificationUpdateTrigger.value += 1
         }
@@ -164,6 +162,7 @@ class MainActivity : ComponentActivity() {
             YvGpsCamApp(
                 container = container,
                 appContext = applicationContext,
+                openedAfterPackageReplace = openedAfterPackageReplace,
                 volumeInterceptor = volumeInterceptor,
                 notificationUpdateTrigger = notificationUpdateTrigger,
                 onThemeModeResolved = { isDark -> currentIsDarkTheme = isDark }
@@ -199,6 +198,7 @@ class MainActivity : ComponentActivity() {
 private fun YvGpsCamApp(
     container: YvGpsCamContainer,
     appContext: Context,
+    openedAfterPackageReplace: Boolean = false,
     volumeInterceptor: VolumeInterceptorHolder,
     notificationUpdateTrigger: kotlinx.coroutines.flow.StateFlow<Int>,
     onThemeModeResolved: (Boolean) -> Unit = {}
@@ -210,8 +210,17 @@ private fun YvGpsCamApp(
     val hostActivity = remember(localContext) { localContext.findActivity() }
     val isMainCameraPage = currentDestination == null || currentDestination.hasRoute<CameraRoute>()
 
+    LaunchedEffect(container) {
+        AppAdManager.initialize(appContext)
+        runCatching { container.autoSyncCoordinator.start() }
+        container.appUpdateCoordinator.schedulePeriodicUpdateChecks()
+        container.appUpdateCoordinator.checkAndRecordInstalledVersionChange(openedAfterPackageReplace)
+    }
+
     LaunchedEffect(isMainCameraPage, hostActivity) {
-        hostActivity?.requestedOrientation = resolveScreenOrientationForRoute(isMainCameraPage)
+        runCatching {
+            hostActivity?.requestedOrientation = resolveScreenOrientationForRoute(isMainCameraPage)
+        }
     }
 
     val cameraViewModel: CameraViewModel = viewModel(
