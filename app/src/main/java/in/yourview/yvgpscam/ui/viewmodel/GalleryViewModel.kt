@@ -273,20 +273,33 @@ class GalleryViewModel(
         loadingIds.add(photo.id)
         val cfg = stampConfig.value
         viewModelScope.launch {
-            val bmp = miniMapRenderer.renderMiniMapBitmap(
-                latitude = photo.latitude,
-                longitude = photo.longitude,
-                zoom = 15,
-                outputSizePx = 220,
-                mapStyle = mapStyle,
-                offlineOnly = offlineOnly,
-                accentColorInt = cfg.accentColor.argbInt,
-                isLightCard = cfg.template == StampTemplate.CLASSIC_WHITE
-            )
-            if (stampConfig.value.mapStyle == mapStyle) {
-                _mapThumbnailCache.value = _mapThumbnailCache.value + (photo.id to bmp)
+            try {
+                val bmp = miniMapRenderer.renderMiniMapBitmap(
+                    latitude = photo.latitude,
+                    longitude = photo.longitude,
+                    zoom = 15,
+                    outputSizePx = 220,
+                    mapStyle = mapStyle,
+                    offlineOnly = offlineOnly,
+                    accentColorInt = cfg.accentColor.argbInt,
+                    isLightCard = cfg.template == StampTemplate.CLASSIC_WHITE
+                )
+                if (stampConfig.value.mapStyle == mapStyle) {
+                    val current = _mapThumbnailCache.value
+                    val updated = if (current.size >= 120) {
+                        val trimmed = current.toMutableMap()
+                        val keysToDrop = trimmed.keys.take(current.size - 119)
+                        keysToDrop.forEach { trimmed.remove(it) }
+                        trimmed[photo.id] = bmp
+                        trimmed
+                    } else {
+                        current + (photo.id to bmp)
+                    }
+                    _mapThumbnailCache.value = updated
+                }
+            } finally {
+                loadingIds.remove(photo.id)
             }
-            loadingIds.remove(photo.id)
         }
     }
 

@@ -105,9 +105,7 @@ class MediaStoreSaver(
         miniMapBitmap: Bitmap?
     ): Result<CapturedPhotoEntity> = withContext(Dispatchers.IO) {
         runCatching {
-            val bytes = context.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
-                ?: throw IllegalStateException("Unable to read selected image")
-            val decoded = decodeOrientedBitmap(bytes, mirrorHorizontal = false)
+            val decoded = decodeSampledOrientedBitmapFromUri(sourceUri, maxDimensionPx = 3200)
                 ?: throw IllegalStateException("Unable to decode selected image")
             val now = System.currentTimeMillis()
             val fileName = buildCustomFileName(config, telemetry, now)
@@ -281,13 +279,21 @@ class MediaStoreSaver(
             val resolver = context.contentResolver
             val insertedUri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
                 ?: throw IllegalStateException("MediaStore failed to allocate video URI")
-            resolver.openOutputStream(insertedUri)?.use { out ->
-                FileInputStream(sourceFile).use { input -> input.copyTo(out) }
-            } ?: throw IllegalStateException("Failed to open output stream for video")
-            values.clear()
-            values.put(MediaStore.Video.Media.IS_PENDING, 0)
-            resolver.update(insertedUri, values, null, null)
-            insertedUri
+            var completed = false
+            try {
+                resolver.openOutputStream(insertedUri)?.use { out ->
+                    FileInputStream(sourceFile).use { input -> input.copyTo(out) }
+                } ?: throw IllegalStateException("Failed to open output stream for video")
+                values.clear()
+                values.put(MediaStore.Video.Media.IS_PENDING, 0)
+                resolver.update(insertedUri, values, null, null)
+                completed = true
+                insertedUri
+            } finally {
+                if (!completed) {
+                    runCatching { resolver.delete(insertedUri, null, null) }
+                }
+            }
         } else {
             val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "YVGPSCAM").apply {
                 mkdirs()
@@ -296,7 +302,9 @@ class MediaStoreSaver(
             FileInputStream(sourceFile).use { input ->
                 FileOutputStream(outFile).use { fos -> input.copyTo(fos) }
             }
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+            runCatching {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+            }.getOrElse { Uri.fromFile(outFile) }
         }
     }
 
@@ -332,17 +340,84 @@ class MediaStoreSaver(
         )
     }
 
-    private fun decodeOrientedBitmap(bytes: ByteArray, mirrorHorizontal: Boolean): Bitmap? {
-        val options = BitmapFactory.Options().apply {
-            inMutable = true
+    private fun decodeSampledOrientedBitmapFromUri(
+        sourceUri: Uri,
+        maxDimensionPx: Int = 3200
+    ): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(sourceUri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+        } ?: return null
+
+        val orientation = runCatching {
+            context.contentResolver.openInputStream(sourceUri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            }
+        }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+
+        var sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimensionPx)
+        var raw: Bitmap? = null
+        repeat(3) {
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inMutable = true
+            }
+            raw = try {
+                context.contentResolver.openInputStream(sourceUri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, opts)
+                }
+            } catch (_: OutOfMemoryError) {
+                null
+            }
+            if (raw != null) return@repeat
+            sampleSize *= 2
         }
-        val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+        val decoded = raw ?: return null
+        return applyOrientationAndScale(decoded, orientation, mirrorHorizontal = false, maxDimensionPx = maxDimensionPx)
+    }
+
+    private fun decodeOrientedBitmap(
+        bytes: ByteArray,
+        mirrorHorizontal: Boolean,
+        maxDimensionPx: Int = 3200
+    ): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+
         val exif = runCatching { ExifInterface(ByteArrayInputStream(bytes)) }.getOrNull()
         val orientation = exif?.getAttributeInt(
             ExifInterface.TAG_ORIENTATION,
             ExifInterface.ORIENTATION_NORMAL
         ) ?: ExifInterface.ORIENTATION_NORMAL
 
+        var sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimensionPx)
+        var raw: Bitmap? = null
+        repeat(3) {
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inMutable = true
+            }
+            raw = try {
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            } catch (_: OutOfMemoryError) {
+                null
+            }
+            if (raw != null) return@repeat
+            sampleSize *= 2
+        }
+        val decoded = raw ?: return null
+        return applyOrientationAndScale(decoded, orientation, mirrorHorizontal, maxDimensionPx)
+    }
+
+    private fun applyOrientationAndScale(
+        raw: Bitmap,
+        orientation: Int,
+        mirrorHorizontal: Boolean,
+        maxDimensionPx: Int
+    ): Bitmap {
         val matrix = Matrix()
         when (orientation) {
             ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
@@ -355,17 +430,21 @@ class MediaStoreSaver(
             matrix.postScale(-1f, 1f)
         }
 
-        val maxDim = 3200f
+        val maxDim = maxDimensionPx.toFloat()
         val largest = maxOf(raw.width, raw.height).toFloat()
-        if (largest > maxDim) {
+        if (largest > maxDim && largest > 0f) {
             val scale = maxDim / largest
             matrix.postScale(scale, scale)
         }
 
         return if (!matrix.isIdentity) {
-            val transformed = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
-            if (transformed !== raw) raw.recycle()
-            transformed
+            try {
+                val transformed = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+                if (transformed !== raw) raw.recycle()
+                transformed
+            } catch (_: OutOfMemoryError) {
+                raw
+            }
         } else {
             raw
         }
@@ -385,12 +464,20 @@ class MediaStoreSaver(
             }
             val resolver = context.contentResolver
             val insertedUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
-            resolver.openOutputStream(insertedUri)?.use { out ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, out)
+            var completed = false
+            try {
+                resolver.openOutputStream(insertedUri)?.use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, out)
+                }
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(insertedUri, values, null, null)
+                completed = true
+            } finally {
+                if (!completed) {
+                    runCatching { resolver.delete(insertedUri, null, null) }
+                }
             }
-            values.clear()
-            values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            resolver.update(insertedUri, values, null, null)
         } else {
             val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "YVGPSCAM/Originals").apply {
                 mkdirs()
@@ -424,16 +511,24 @@ class MediaStoreSaver(
             val insertedUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: throw IllegalStateException("MediaStore failed to allocate photo URI")
 
-            resolver.openOutputStream(insertedUri)?.use { out ->
-                stamped.compress(Bitmap.CompressFormat.JPEG, quality, out)
-            } ?: throw IllegalStateException("Failed to open output stream for photo")
+            var completed = false
+            try {
+                resolver.openOutputStream(insertedUri)?.use { out ->
+                    stamped.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                } ?: throw IllegalStateException("Failed to open output stream for photo")
 
-            writeExifToUri(insertedUri, telemetry, config, now)
+                writeExifToUri(insertedUri, telemetry, config, now)
 
-            values.clear()
-            values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            resolver.update(insertedUri, values, null, null)
-            insertedUri
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(insertedUri, values, null, null)
+                completed = true
+                insertedUri
+            } finally {
+                if (!completed) {
+                    runCatching { resolver.delete(insertedUri, null, null) }
+                }
+            }
         } else {
             val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "YVGPSCAM").apply {
                 mkdirs()
@@ -443,10 +538,12 @@ class MediaStoreSaver(
                 stamped.compress(Bitmap.CompressFormat.JPEG, quality, fos)
             }
             writeExifToFile(outFile, telemetry, config, now)
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+            runCatching {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+            }.getOrElse { Uri.fromFile(outFile) }
         }
 
-        stamped.recycle()
+        if (!stamped.isRecycled) stamped.recycle()
 
         DcimExportScheduler.enqueueAfterExif(
             context = context,
@@ -524,25 +621,43 @@ class MediaStoreSaver(
 
         val lat = telemetry.latitude
         val lon = telemetry.longitude
-        if (lat != null && lon != null) {
+        if (lat != null && lon != null && lat.isFinite() && lon.isFinite()) {
             exif.setLatLong(lat, lon)
             exif.setAttribute(ExifInterface.TAG_GPS_PROCESSING_METHOD, "GPS")
-            telemetry.altitudeMeters?.let { alt ->
+            telemetry.altitudeMeters?.takeIf { it.isFinite() }?.let { alt ->
                 exif.setAltitude(abs(alt))
                 exif.setAttribute(
                     ExifInterface.TAG_GPS_ALTITUDE_REF,
                     if (alt >= 0) "0" else "1"
                 )
             }
+            val safeAzimuth = telemetry.compassAzimuth.takeIf { it.isFinite() } ?: 0f
             exif.setAttribute(
                 ExifInterface.TAG_GPS_IMG_DIRECTION,
-                "${telemetry.compassAzimuth.toInt()}/1"
+                "${safeAzimuth.toInt()}/1"
             )
             exif.setAttribute(ExifInterface.TAG_GPS_IMG_DIRECTION_REF, "M")
         }
     }
 
     companion object {
+        fun calculateInSampleSize(
+            rawWidth: Int,
+            rawHeight: Int,
+            maxDimensionPx: Int = 3200
+        ): Int {
+            if (rawWidth <= 0 || rawHeight <= 0 || maxDimensionPx <= 0) return 1
+            var inSampleSize = 1
+            val largest = maxOf(rawWidth, rawHeight)
+            while (largest / inSampleSize > maxDimensionPx * 2) {
+                inSampleSize *= 2
+            }
+            if (largest / inSampleSize > maxDimensionPx) {
+                inSampleSize *= 2
+            }
+            return inSampleSize.coerceAtLeast(1)
+        }
+
         fun cropBitmapToAspectRatio(
             source: Bitmap,
             targetAspectRatio: CameraAspectRatio

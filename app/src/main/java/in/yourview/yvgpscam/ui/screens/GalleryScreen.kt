@@ -1250,7 +1250,11 @@ private fun sharePhotoViaAndroidSheet(context: Context, photo: CapturedPhotoEnti
         putExtra(Intent.EXTRA_TEXT, caption)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(shareIntent, "Share Geotagged Capture"))
+    runCatching {
+        context.startActivity(Intent.createChooser(shareIntent, "Share Geotagged Capture"))
+    }.onFailure {
+        Toast.makeText(context, "Unable to open share sheet", Toast.LENGTH_SHORT).show()
+    }
 }
 
 private fun shareMultiplePhotosViaAndroidSheet(
@@ -1283,5 +1287,9 @@ private fun shareMultiplePhotosViaAndroidSheet(
         putExtra(Intent.EXTRA_TEXT, summary.trim())
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(shareIntent, "Share ${photos.size} Geotagged Captures"))
+    runCatching {
+        context.startActivity(Intent.createChooser(shareIntent, "Share ${photos.size} Geotagged Captures"))
+    }.onFailure {
+        Toast.makeText(context, "Unable to open share sheet", Toast.LENGTH_SHORT).show()
+    }
 }

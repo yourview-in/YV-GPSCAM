@@ -119,13 +119,16 @@ fun ImageOnMapScreen(
         activeTelemetry.longitude,
         geotaggedPhotos
     ) {
+        val liveLat = liveGps.latitude
+        val liveLon = liveGps.longitude
+        val activeLat = activeTelemetry.latitude
+        val activeLon = activeTelemetry.longitude
+        val firstGeotagged = geotaggedPhotos.firstOrNull { it.latitude != null && it.longitude != null }
         when {
-            liveGps.latitude != null && liveGps.longitude != null ->
-                liveGps.latitude!! to liveGps.longitude!!
-            activeTelemetry.latitude != null && activeTelemetry.longitude != null ->
-                activeTelemetry.latitude!! to activeTelemetry.longitude!!
-            geotaggedPhotos.isNotEmpty() ->
-                geotaggedPhotos.first().latitude!! to geotaggedPhotos.first().longitude!!
+            liveLat != null && liveLon != null -> liveLat to liveLon
+            activeLat != null && activeLon != null -> activeLat to activeLon
+            firstGeotagged?.latitude != null && firstGeotagged.longitude != null ->
+                firstGeotagged.latitude to firstGeotagged.longitude
             else -> 17.385044 to 78.486671
         }
     }
@@ -170,10 +173,12 @@ fun ImageOnMapScreen(
 
     // Center once on GPS if screen opened with default fallback and live GPS locks shortly after
     LaunchedEffect(liveGps.latitude, liveGps.longitude) {
-        if (!centeredInitial && liveGps.latitude != null && liveGps.longitude != null) {
+        val lat = liveGps.latitude
+        val lon = liveGps.longitude
+        if (!centeredInitial && lat != null && lon != null) {
             centeredInitial = true
-            targetLat = liveGps.latitude!!
-            targetLon = liveGps.longitude!!
+            targetLat = lat
+            targetLon = lon
             targetZoom = 15.5f
             syncNonce++
         }

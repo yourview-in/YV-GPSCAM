@@ -286,8 +286,10 @@ class GoogleDriveAutoSyncCoordinator(
             }.toMutableSet()
 
             val pendingUploads = localPhotos.filter { photo ->
-                val detId = GoogleDriveBackupRepository.buildDeterministicBackupId(photo.capturedAtMillis, photo.displayName)
-                detId !in existingDriveBackupIds && detId !in skipBackupIds
+                !photo.isVideo && run {
+                    val detId = GoogleDriveBackupRepository.buildDeterministicBackupId(photo.capturedAtMillis, photo.displayName)
+                    detId !in existingDriveBackupIds && detId !in skipBackupIds
+                }
             }
 
             val pendingRestores = driveBackups.filter { backup ->

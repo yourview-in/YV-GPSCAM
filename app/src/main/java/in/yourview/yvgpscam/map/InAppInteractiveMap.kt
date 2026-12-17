@@ -180,6 +180,7 @@ object InAppMapMath {
     }
 
     fun formatDistance(distanceMeters: Double): String = when {
+        !distanceMeters.isFinite() -> "0 m"
         distanceMeters < 1000.0 -> "${distanceMeters.roundToInt()} m"
         distanceMeters < 10_000.0 -> String.format(Locale.US, "%.2f km", distanceMeters / 1000.0)
         else -> String.format(Locale.US, "%.1f km", distanceMeters / 1000.0)
@@ -197,7 +198,8 @@ private object SharedSlippyTileCache {
         memoryCache.get(key)
     }
 
-    fun put(key: String, bmp: Bitmap): ImageBitmap {
+    fun put(key: String, bmp: Bitmap): ImageBitmap? {
+        if (bmp.isRecycled) return null
         val img = bmp.asImageBitmap()
         synchronized(this) {
             memoryCache.put(key, img)
@@ -562,13 +564,14 @@ fun InAppInteractiveTileMap(
                 shape = CircleShape,
                 modifier = Modifier.border(1.dp, ObsidianBorder, CircleShape)
             ) {
+                val safeZoomLabel = viewZoom.takeIf { it.isFinite() }?.coerceIn(3f, 18f)?.roundToInt() ?: 15
                 Text(
                     text = when {
                         offlineOnlyMapMode -> "OFFLINE VECTOR / CACHED MAP"
-                        !isOnline && loadedVisibleTiles > 0 -> "NO NETWORK · CACHED MAP • Z${viewZoom.roundToInt()}"
-                        !isOnline -> "NO NETWORK · OFFLINE VECTOR • Z${viewZoom.roundToInt()}"
-                        loadedVisibleTiles > 0 -> "IN-APP MAP • Z${viewZoom.roundToInt()}"
-                        else -> "SURVEY VECTOR MAP • Z${viewZoom.roundToInt()}"
+                        !isOnline && loadedVisibleTiles > 0 -> "NO NETWORK · CACHED MAP • Z$safeZoomLabel"
+                        !isOnline -> "NO NETWORK · OFFLINE VECTOR • Z$safeZoomLabel"
+                        loadedVisibleTiles > 0 -> "IN-APP MAP • Z$safeZoomLabel"
+                        else -> "SURVEY VECTOR MAP • Z$safeZoomLabel"
                     },
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 9.5.sp,

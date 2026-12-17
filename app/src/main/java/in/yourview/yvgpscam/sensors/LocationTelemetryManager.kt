@@ -146,47 +146,56 @@ class LocationTelemetryManager @JvmOverloads constructor(
 
     private val sensorListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
+            val values = event.values ?: return
             when (event.sensor.type) {
                 Sensor.TYPE_ROTATION_VECTOR -> {
-                    SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-                    SensorManager.getOrientation(rotationMatrix, orientationAngles)
-                    updateCompass(Math.toDegrees(orientationAngles[0].toDouble()).toFloat())
-                    updateTilt(
-                        pitchDeg = Math.toDegrees(orientationAngles[1].toDouble()).toFloat(),
-                        rollDeg = Math.toDegrees(orientationAngles[2].toDouble()).toFloat()
-                    )
+                    if (values.size < 3) return
+                    runCatching {
+                        SensorManager.getRotationMatrixFromVector(rotationMatrix, values)
+                        SensorManager.getOrientation(rotationMatrix, orientationAngles)
+                        updateCompass(Math.toDegrees(orientationAngles[0].toDouble()).toFloat())
+                        updateTilt(
+                            pitchDeg = Math.toDegrees(orientationAngles[1].toDouble()).toFloat(),
+                            rollDeg = Math.toDegrees(orientationAngles[2].toDouble()).toFloat()
+                        )
+                    }
                 }
                 Sensor.TYPE_ACCELEROMETER -> {
-                    System.arraycopy(event.values, 0, gravityReading, 0, 3)
+                    if (values.size < 3) return
+                    System.arraycopy(values, 0, gravityReading, 0, 3)
                     hasGravity = true
                     val rollDeg = Math.toDegrees(
                         kotlin.math.atan2(
-                            -event.values[0].toDouble(),
-                            kotlin.math.sqrt((event.values[1] * event.values[1] + event.values[2] * event.values[2]).toDouble())
+                            -values[0].toDouble(),
+                            kotlin.math.sqrt((values[1] * values[1] + values[2] * values[2]).toDouble())
                         )
                     ).toFloat()
                     val pitchDeg = Math.toDegrees(
-                        kotlin.math.atan2(event.values[1].toDouble(), event.values[2].toDouble())
+                        kotlin.math.atan2(values[1].toDouble(), values[2].toDouble())
                     ).toFloat()
                     updateTilt(pitchDeg, rollDeg)
                     computeFallbackCompass()
                 }
                 Sensor.TYPE_MAGNETIC_FIELD -> {
-                    System.arraycopy(event.values, 0, magnetReading, 0, 3)
+                    if (values.size < 3) return
+                    System.arraycopy(values, 0, magnetReading, 0, 3)
                     hasMagnet = true
                     val magnitudeUt = kotlin.math.sqrt(
-                        (event.values[0] * event.values[0] +
-                            event.values[1] * event.values[1] +
-                            event.values[2] * event.values[2]).toDouble()
+                        (values[0] * values[0] +
+                            values[1] * values[1] +
+                            values[2] * values[2]).toDouble()
                     ).toFloat()
-                    if (abs(magnitudeUt - (_telemetry.value.magneticFieldMicroTesla ?: 0f)) > 3f) {
+                    if (magnitudeUt.isFinite() &&
+                        abs(magnitudeUt - (_telemetry.value.magneticFieldMicroTesla ?: 0f)) > 3f
+                    ) {
                         _telemetry.update { it.copy(magneticFieldMicroTesla = magnitudeUt) }
                     }
                     computeFallbackCompass()
                 }
                 Sensor.TYPE_PRESSURE -> {
-                    val hpa = event.values[0]
-                    if (abs(hpa - (_telemetry.value.pressureHpa ?: 0f)) > 0.5f) {
+                    if (values.isEmpty()) return
+                    val hpa = values[0]
+                    if (hpa.isFinite() && abs(hpa - (_telemetry.value.pressureHpa ?: 0f)) > 0.5f) {
                         _telemetry.update { it.copy(pressureHpa = hpa) }
                     }
                 }
@@ -203,14 +212,17 @@ class LocationTelemetryManager @JvmOverloads constructor(
 
     private fun computeFallbackCompass() {
         if (hasGravity && hasMagnet) {
-            if (SensorManager.getRotationMatrix(rotationMatrix, null, gravityReading, magnetReading)) {
-                SensorManager.getOrientation(rotationMatrix, orientationAngles)
-                updateCompass(Math.toDegrees(orientationAngles[0].toDouble()).toFloat())
+            runCatching {
+                if (SensorManager.getRotationMatrix(rotationMatrix, null, gravityReading, magnetReading)) {
+                    SensorManager.getOrientation(rotationMatrix, orientationAngles)
+                    updateCompass(Math.toDegrees(orientationAngles[0].toDouble()).toFloat())
+                }
             }
         }
     }
 
     private fun updateTilt(pitchDeg: Float, rollDeg: Float) {
+        if (!pitchDeg.isFinite() || !rollDeg.isFinite()) return
         val (curPitch, curRoll) = _horizonTiltDegrees.value
         if (abs(pitchDeg - curPitch) > 0.4f || abs(rollDeg - curRoll) > 0.4f) {
             _horizonTiltDegrees.value = pitchDeg to rollDeg
@@ -218,7 +230,9 @@ class LocationTelemetryManager @JvmOverloads constructor(
     }
 
     private fun updateCompass(rawDegrees: Float) {
+        if (!rawDegrees.isFinite()) return
         val normalized = ((rawDegrees % 360f) + 360f) % 360f
+        if (!normalized.isFinite()) return
         val current = _telemetry.value.compassAzimuth
         val diff = abs(normalized - current)
         if (diff > 1.5f) {
@@ -573,9 +587,15 @@ class LocationTelemetryManager @JvmOverloads constructor(
                     if (!resp.isSuccessful) return@use
                     val body = resp.body?.string() ?: return@use
                     val current = org.json.JSONObject(body).optJSONObject("current") ?: return@use
-                    val temp = if (current.has("temperature_2m")) current.optDouble("temperature_2m").toFloat() else null
-                    val humidity = if (current.has("relative_humidity_2m")) current.optInt("relative_humidity_2m") else null
-                    val wind = if (current.has("wind_speed_10m")) current.optDouble("wind_speed_10m").toFloat() else null
+                    val temp = if (current.has("temperature_2m") && !current.isNull("temperature_2m")) {
+                        current.optDouble("temperature_2m").toFloat().takeIf { it.isFinite() }
+                    } else null
+                    val humidity = if (current.has("relative_humidity_2m") && !current.isNull("relative_humidity_2m")) {
+                        current.optInt("relative_humidity_2m")
+                    } else null
+                    val wind = if (current.has("wind_speed_10m") && !current.isNull("wind_speed_10m")) {
+                        current.optDouble("wind_speed_10m").toFloat().takeIf { it.isFinite() }
+                    } else null
                     _telemetry.update {
                         it.copy(
                             weatherTempCelsius = temp,

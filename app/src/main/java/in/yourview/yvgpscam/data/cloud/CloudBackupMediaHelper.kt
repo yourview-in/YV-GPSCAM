@@ -29,18 +29,40 @@ object CloudBackupMediaHelper {
     ): Result<ByteArray> = withContext(Dispatchers.IO) {
         runCatching {
             val uri = Uri.parse(mediaUri)
+            val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+            if (mimeType.startsWith("video/", ignoreCase = true) ||
+                mediaUri.endsWith(".mp4", ignoreCase = true)
+            ) {
+                throw IllegalStateException("Video captures are excluded from JPEG cloud backup")
+            }
+
+            // Check image bounds before decoding non-JPEG sources to prevent OOM
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+
             val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: throw IllegalStateException("Could not read photo file for Google Drive backup")
             if (rawBytes.size >= 2 && rawBytes[0] == 0xFF.toByte() && rawBytes[1] == 0xD8.toByte()) {
                 return@runCatching rawBytes
             }
-            // Fallback transcode to JPEG if source image is PNG/WebP
-            val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+            // Fallback sampled transcode to JPEG if source image is PNG/WebP
+            var sampleSize = 1
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            while (maxDim > 0 && maxDim / sampleSize > 3200) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize.coerceAtLeast(1) }
+            val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
                 ?: throw IllegalStateException("Unsupported photo format for backup")
-            val baos = ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.JPEG, 92, baos)
-            bmp.recycle()
-            baos.toByteArray()
+            try {
+                val baos = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, 92, baos)
+                baos.toByteArray()
+            } finally {
+                if (!bmp.isRecycled) bmp.recycle()
+            }
         }
     }
 
@@ -73,16 +95,24 @@ object CloudBackupMediaHelper {
                 val resolver = context.contentResolver
                 val inserted = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                     ?: throw IllegalStateException("MediaStore refused restore URI")
-                resolver.openOutputStream(inserted)?.use { out ->
-                    out.write(jpegBytes)
-                } ?: throw IllegalStateException("Failed to write restored image")
+                var completed = false
+                try {
+                    resolver.openOutputStream(inserted)?.use { out ->
+                        out.write(jpegBytes)
+                    } ?: throw IllegalStateException("Failed to write restored image")
 
-                applyRestoredExif(context, inserted, backup)
+                    applyRestoredExif(context, inserted, backup)
 
-                values.clear()
-                values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(inserted, values, null, null)
-                inserted
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(inserted, values, null, null)
+                    completed = true
+                    inserted
+                } finally {
+                    if (!completed) {
+                        runCatching { resolver.delete(inserted, null, null) }
+                    }
+                }
             } else {
                 val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "YVGPSCAM").apply {
                     mkdirs()
@@ -96,7 +126,9 @@ object CloudBackupMediaHelper {
                     populateExif(exif, backup)
                     exif.saveAttributes()
                 }
-                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+                runCatching {
+                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+                }.getOrElse { Uri.fromFile(outFile) }
             }
 
             CapturedPhotoEntity(

@@ -300,7 +300,7 @@ private fun AdvanceOrClassicStampCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (activeMiniMap != null) {
+            if (activeMiniMap != null && !activeMiniMap.isRecycled) {
                 Box(
                     modifier = Modifier
                         .width(mapWidth)
@@ -498,6 +498,7 @@ private fun ScanLocationStampCard(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
+                if (!qrBitmap.isRecycled) {
                     Image(
                         bitmap = qrBitmap.asImageBitmap(),
                         contentDescription = "Scan QR to open location coordinates",
@@ -507,6 +508,7 @@ private fun ScanLocationStampCard(
                             .background(Color.White)
                             .padding(3.dp)
                     )
+                }
                     Text(
                         text = "SCAN LOCATION",
                         fontFamily = JetBrainsMonoFontFamily,
@@ -1119,8 +1121,9 @@ private fun NavigationalCompassStampCard(
                             drawPath(path, color = ShutterGold)
                             drawCircle(color = Color.White, radius = 3.dp.toPx(), center = center)
                         }
+                        val safeAzimuth = azimuth.takeIf { it.isFinite() } ?: 0f
                         Text(
-                            text = "${azimuth.roundToInt()}°",
+                            text = "${safeAzimuth.roundToInt()}°",
                             color = Color.White,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -1316,7 +1319,8 @@ internal fun BrandWatermarkColumn(
                     fontSize = (7.5f * scale).sp
                 )
             }
-        } else if (config.showWeather && telemetry.weatherTempCelsius != null) {
+        } else if (config.showWeather && telemetry.weatherTempCelsius?.isFinite() == true) {
+            val safeTemp = telemetry.weatherTempCelsius
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -1328,7 +1332,7 @@ internal fun BrandWatermarkColumn(
                     modifier = Modifier.size((11f * scale).dp)
                 )
                 Text(
-                    text = "${telemetry.weatherTempCelsius.roundToInt()}°C",
+                    text = "${safeTemp.roundToInt()}°C",
                     color = titleColor,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.SemiBold,
@@ -1348,9 +1352,9 @@ internal fun BrandWatermarkColumn(
                     modifier = Modifier.size((11f * scale).dp)
                 )
                 Text(
-                    text = if (telemetry.accuracyMeters != null) {
-                        "±${telemetry.accuracyMeters.roundToInt()}m"
-                    } else if (telemetry.hasFix) {
+                    text = telemetry.accuracyMeters?.takeIf { it.isFinite() }?.let {
+                        "±${it.roundToInt()}m"
+                    } ?: if (telemetry.hasFix) {
                         "LOCK"
                     } else {
                         "WAIT"
@@ -1370,17 +1374,18 @@ internal fun buildTelemetryMetricItems(
     telemetry: GpsTelemetry,
     config: StampConfig
 ): List<Triple<ImageVector, Color, String>> = buildList {
+    val safeAzimuth = telemetry.compassAzimuth.takeIf { it.isFinite() } ?: 0f
     if (config.showCompassAndSpeed) {
-        val windOrSpeed = telemetry.weatherWindKmh ?: telemetry.speedKmh
+        val windOrSpeed = (telemetry.weatherWindKmh ?: telemetry.speedKmh)?.takeIf { it.isFinite() }
         val speedStr = windOrSpeed?.let { String.format(Locale.US, "%.0f km/h", it) }
-            ?: "${telemetry.compassAzimuth.roundToInt()}° ${telemetry.compassCardinal}"
+            ?: "${safeAzimuth.roundToInt()}° ${telemetry.compassCardinal}"
         add(Triple(Icons.Default.Air, SignalCyan, speedStr))
         if (windOrSpeed != null) {
             add(
                 Triple(
                     Icons.Default.Explore,
                     Color(0xFF4FC3F7),
-                    "${telemetry.compassAzimuth.roundToInt()}° ${telemetry.compassCardinal}"
+                    "${safeAzimuth.roundToInt()}° ${telemetry.compassCardinal}"
                 )
             )
         }

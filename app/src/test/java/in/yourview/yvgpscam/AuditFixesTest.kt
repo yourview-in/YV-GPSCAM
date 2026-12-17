@@ -765,6 +765,173 @@ class AuditFixesTest {
         assertFalse(cameraVm.hudState.value.isQuickVideoLocked)
     }
 
+    @Test
+    fun `CameraVideoCapabilityHelper detects EncoderProfiles silently and preserves video rename extensions`() {
+        val helper = `in`.yourview.yvgpscam.camera.CameraVideoCapabilityHelper
+
+        // Missing or blank camera ID returns false without crashing
+        assertFalse(helper.hasEncoderProfilesForCameraId(null))
+        assertFalse(helper.hasEncoderProfilesForCameraId(" "))
+
+        // Virtual / emulator sensors with zero EncoderProfiles return false silently (API 31+ and legacy)
+        assertFalse(
+            helper.hasEncoderProfilesForCameraId(
+                cameraId = "0",
+                sdkInt = android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+                api31ProfileChecker = { _, _ -> false }
+            )
+        )
+        assertFalse(
+            helper.hasEncoderProfilesForCameraId(
+                cameraId = "0",
+                sdkInt = android.os.Build.VERSION_CODES.R,
+                legacyProfileChecker = { _, _ -> false }
+            )
+        )
+
+        // Sensors exposing standard HD/SD profiles return true
+        assertTrue(
+            helper.hasEncoderProfilesForCameraId(
+                cameraId = "0",
+                sdkInt = android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+                api31ProfileChecker = { _, q -> q == android.media.CamcorderProfile.QUALITY_720P }
+            )
+        )
+        assertTrue(
+            helper.hasEncoderProfilesForCameraId(
+                cameraId = "1",
+                sdkInt = android.os.Build.VERSION_CODES.R,
+                legacyProfileChecker = { _, q -> q == android.media.CamcorderProfile.QUALITY_480P }
+            )
+        )
+
+        // Quality mapping and invalid-encoder guards avoid missing CamcorderProfile/EncoderProfiles noise
+        assertEquals(androidx.camera.video.Quality.UHD, helper.qualityForCamcorderProfile(android.media.CamcorderProfile.QUALITY_2160P))
+        assertEquals(androidx.camera.video.Quality.FHD, helper.qualityForCamcorderProfile(android.media.CamcorderProfile.QUALITY_1080P))
+        assertEquals(androidx.camera.video.Quality.HD, helper.qualityForCamcorderProfile(android.media.CamcorderProfile.QUALITY_720P))
+        assertEquals(androidx.camera.video.Quality.SD, helper.qualityForCamcorderProfile(android.media.CamcorderProfile.QUALITY_480P))
+        assertEquals(null, helper.qualityForCamcorderProfile(android.media.CamcorderProfile.QUALITY_LOW))
+        assertFalse(helper.supportsConcurrentFourUseCases(null))
+        assertFalse(helper.isVideoEncoderSupported(null, 1280, 720, 30, 4_000_000))
+        assertFalse(helper.isVideoEncoderSupported("video/avc", 0, 720, 30, 4_000_000))
+        assertFalse(helper.isVideoEncoderSupported("video/avc", 1280, 720, 0, 4_000_000))
+
+        // QualitySelector builds cleanly for every VideoQualityLevel including SD-only hardware
+        `in`.yourview.yvgpscam.data.model.VideoQualityLevel.entries.forEach { level ->
+            assertNotNull(helper.buildQualitySelector(level))
+            assertNotNull(
+                helper.buildQualitySelector(
+                    desired = level,
+                    supportedQualities = listOf(androidx.camera.video.Quality.SD)
+                )
+            )
+        }
+
+        // Batch rename preserves .mp4 for videos and .jpg for photos
+        val baseVideo = `in`.yourview.yvgpscam.data.model.CapturedPhotoEntity(
+            mediaUri = "content://media/external/video/media/1",
+            displayName = "YVGPSCAM_261217_120000.mp4",
+            capturedAtMillis = 1765972800000L,
+            latitude = 17.3850,
+            longitude = 78.4866,
+            altitudeMeters = 510.0,
+            accuracyMeters = 4f,
+            compassAzimuth = 90f,
+            compassCardinal = "E",
+            addressLine = "Plot 12",
+            cityState = "Hyderabad",
+            country = "India",
+            customNote = "",
+            templateName = "Advance",
+            width = 1280,
+            height = 720,
+            mediaType = "VIDEO"
+        )
+        val renamedVideo = PhotoRepository.formatTemplateFilename(baseVideo, "{city}_{index}", 1)
+        assertTrue("Expected .mp4 extension on renamed video, got $renamedVideo", renamedVideo.endsWith(".mp4"))
+        val renamedPhoto = PhotoRepository.formatTemplateFilename(baseVideo.copy(mediaType = "PHOTO"), "{city}_{index}", 1)
+        assertTrue("Expected .jpg extension on renamed photo, got $renamedPhoto", renamedPhoto.endsWith(".jpg"))
+    }
+
+    @Test
+    fun `crash hardening keeps shared QR cache unrecycled, downsamples large bitmaps, guards NaN math, and resolves FileProvider URIs`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val renderer = PhotoStampRenderer(context)
+
+        // 1. SCAN_LOCATION stamping must NOT recycle shared QrCodeHelper cached bitmaps
+        val telemetry = sampleTelemetry()
+        val scanConfig = StampConfig(layoutTemplate = StampLayoutTemplate.SCAN_LOCATION)
+        val qrUrl = `in`.yourview.yvgpscam.util.QrCodeHelper.buildLocationQrUrl(telemetry.latitude, telemetry.longitude)
+        val cachedQr = `in`.yourview.yvgpscam.util.QrCodeHelper.generateQrBitmap(qrUrl, 220)
+        assertFalse(cachedQr.isRecycled)
+
+        val src = Bitmap.createBitmap(1080, 1440, Bitmap.Config.ARGB_8888)
+        val stamped1 = renderer.stampBitmap(src, telemetry, scanConfig, miniMapBitmap = null)
+        assertFalse("Shared QR bitmap was recycled after first stamp", cachedQr.isRecycled)
+        val stamped2 = renderer.stampBitmap(src, telemetry, scanConfig, miniMapBitmap = null)
+        assertFalse("Shared QR bitmap was recycled after second stamp", cachedQr.isRecycled)
+        stamped1.recycle()
+        stamped2.recycle()
+        src.recycle()
+
+        // 2. Oversized image dimensions must downsample to avoid OOM
+        assertEquals(1, MediaStoreSaver.calculateInSampleSize(1920, 1080, maxDimensionPx = 3200))
+        assertEquals(2, MediaStoreSaver.calculateInSampleSize(4000, 3000, maxDimensionPx = 3200))
+        assertEquals(4, MediaStoreSaver.calculateInSampleSize(12000, 9000, maxDimensionPx = 3200))
+        assertEquals(1, MediaStoreSaver.calculateInSampleSize(0, 0, maxDimensionPx = 3200))
+
+        // 3. Non-finite (NaN / Infinity) telemetry values must not crash formatter, map distance, or renderer
+        val nanTelemetry = GpsTelemetry(
+            latitude = Double.NaN,
+            longitude = Double.POSITIVE_INFINITY,
+            altitudeMeters = Double.NaN,
+            accuracyMeters = Float.NaN,
+            speedKmh = Float.POSITIVE_INFINITY,
+            compassAzimuth = Float.NaN,
+            compassCardinal = GpsTelemetry.azimuthToCardinal(Float.NaN),
+            magneticFieldMicroTesla = Float.NaN,
+            pressureHpa = Float.NaN,
+            weatherTempCelsius = Float.NaN,
+            weatherWindKmh = Float.NaN
+        )
+        assertEquals("0 m", `in`.yourview.yvgpscam.map.InAppMapMath.formatDistance(Double.NaN))
+        assertEquals("0 m", `in`.yourview.yvgpscam.map.InAppMapMath.formatDistance(Double.POSITIVE_INFINITY))
+        assertFalse(nanTelemetry.hasFix)
+        assertEquals(null, nanTelemetry.plusCode)
+        assertEquals("Waiting for GPS telemetry signal", nanTelemetry.displayStreetAddress)
+        assertTrue(GpsTelemetry.formatSingleCoord(Double.NaN, isLat = true).isNotBlank())
+        val nanCard = renderer.renderStampCardOnly(
+            frameWidth = 1080,
+            frameHeight = 1920,
+            telemetry = nanTelemetry,
+            config = StampConfig(
+                showWeather = true,
+                showAltitude = true,
+                showPressure = true,
+                showMagneticField = true,
+                showAccuracy = true,
+                showCompassAndSpeed = true
+            ),
+            miniMapBitmap = null
+        )
+        assertTrue(nanCard.width > 0 && nanCard.height > 0)
+        nanCard.recycle()
+
+        // 4. FileProvider resolves Pictures, Movies, DCIM, and cache files without IllegalArgumentException
+        val authority = "${context.packageName}.fileprovider"
+        val testFiles = listOfNotNull(
+            context.getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES)?.let { java.io.File(it, "test_photo.jpg") },
+            context.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)?.let { java.io.File(it, "test_video.mp4") },
+            context.getExternalFilesDir(android.os.Environment.DIRECTORY_DCIM)?.let { java.io.File(it, "test_dcim.jpg") },
+            java.io.File(context.cacheDir, "test_report.pdf")
+        )
+        testFiles.forEach { file ->
+            file.parentFile?.mkdirs()
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, authority, file)
+            assertTrue("Expected content:// URI for ${file.path}, got $uri", uri.scheme == "content")
+        }
+    }
+
     private fun sampleTelemetry() = GpsTelemetry(
         latitude = 17.385044,
         longitude = 78.486671,

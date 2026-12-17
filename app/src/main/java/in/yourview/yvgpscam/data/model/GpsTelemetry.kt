@@ -39,13 +39,17 @@ data class GpsTelemetry(
     val satellitesVisible: Int = 0
 ) {
     val hasFix: Boolean
-        get() = latitude != null && longitude != null
+        get() = latitude?.isFinite() == true && longitude?.isFinite() == true
 
     val fullLocality: String
         get() = listOf(cityState, country).filter { it.isNotBlank() }.joinToString(", ")
 
     val plusCode: String?
-        get() = if (latitude != null && longitude != null) encodePlusCode(latitude, longitude) else null
+        get() {
+            val lat = latitude?.takeIf { it.isFinite() } ?: return null
+            val lon = longitude?.takeIf { it.isFinite() } ?: return null
+            return encodePlusCode(lat, lon)
+        }
 
     val countryFlagEmoji: String
         get() = countryCodeToFlagEmoji(countryCode)
@@ -70,15 +74,19 @@ data class GpsTelemetry(
         }
 
     val displayStreetAddress: String
-        get() = when {
-            addressLine.isNotBlank() -> addressLine
-            hasFix -> "Lat ${formatSingleCoord(latitude!!, true)}  Lon ${formatSingleCoord(longitude!!, false)}"
-            else -> "Waiting for GPS telemetry signal"
+        get() {
+            val lat = latitude?.takeIf { it.isFinite() }
+            val lon = longitude?.takeIf { it.isFinite() }
+            return when {
+                addressLine.isNotBlank() -> addressLine
+                lat != null && lon != null -> "Lat ${formatSingleCoord(lat, true)}  Lon ${formatSingleCoord(lon, false)}"
+                else -> "Waiting for GPS telemetry signal"
+            }
         }
 
     fun formatCoordinates(format: CoordinateFormat): String {
-        val lat = latitude ?: return "Lat --.------°  Lon --.------°"
-        val lon = longitude ?: return "Lat --.------°  Lon --.------°"
+        val lat = latitude?.takeIf { it.isFinite() } ?: return "Lat --.------°  Lon --.------°"
+        val lon = longitude?.takeIf { it.isFinite() } ?: return "Lat --.------°  Lon --.------°"
         return when (format) {
             CoordinateFormat.DECIMAL_DEGREES -> {
                 val latDir = if (lat >= 0) "N" else "S"
@@ -108,6 +116,7 @@ data class GpsTelemetry(
         private const val OLC_ALPHABET = "23456789CFGHJMPQRVWX"
 
         fun encodePlusCode(latitude: Double, longitude: Double): String {
+            if (!latitude.isFinite() || !longitude.isFinite()) return ""
             var lat = latitude.coerceIn(-90.0, 90.0)
             if (lat == 90.0) lat = 89.999999
             var lon = ((longitude + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
@@ -138,6 +147,7 @@ data class GpsTelemetry(
         }
 
         fun formatSingleCoord(value: Double, isLat: Boolean): String {
+            if (!value.isFinite()) return "--.------°"
             val dir = if (isLat) {
                 if (value >= 0) "N" else "S"
             } else {
@@ -147,6 +157,7 @@ data class GpsTelemetry(
         }
 
         fun toDms(decimal: Double, isLat: Boolean): String {
+            if (!decimal.isFinite()) return "--°--'--\""
             val dir = if (isLat) {
                 if (decimal >= 0) "N" else "S"
             } else {
@@ -161,6 +172,7 @@ data class GpsTelemetry(
         }
 
         fun azimuthToCardinal(azimuth: Float): String {
+            if (!azimuth.isFinite()) return "N"
             val normalized = ((azimuth % 360f) + 360f) % 360f
             val directions = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
             val index = (((normalized + 22.5f) % 360f) / 45f).toInt().coerceIn(0, 7)

@@ -26,9 +26,11 @@ object LogoBitmapProvider {
         return if (master != null) {
             // Return an independent scaled/copied bitmap because callers recycle the returned instance
             if (master.width == targetSizePx && master.height == targetSizePx) {
-                master.copy(Bitmap.Config.ARGB_8888, false)
+                master.copy(Bitmap.Config.ARGB_8888, false) ?: renderYvGoldMarkBitmap(targetSizePx)
             } else {
-                Bitmap.createScaledBitmap(master, targetSizePx, targetSizePx, true)
+                runCatching {
+                    Bitmap.createScaledBitmap(master, targetSizePx, targetSizePx, true)
+                }.getOrElse { renderYvGoldMarkBitmap(targetSizePx) }
             }
         } else {
             renderYvGoldMarkBitmap(targetSizePx)

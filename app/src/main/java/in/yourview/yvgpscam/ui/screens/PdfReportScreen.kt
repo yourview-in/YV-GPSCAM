@@ -1,6 +1,7 @@
 package `in`.yourview.yvgpscam.ui.screens
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -110,25 +111,29 @@ fun PdfReportScreen(
     }
 
     fun sharePdf(report: GeneratedPdfReport, emailMode: Boolean) {
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            report.file
-        )
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, reportTitle.ifBlank { "YVGPSCAM PDF Report" })
-            putExtra(
-                Intent.EXTRA_TEXT,
-                "Attached YVGPSCAM PDF field report (${report.photoCount} captures, ${report.pageCount} pages)."
+        runCatching {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                report.file
             )
-            if (emailMode && config.defaultReportEmail.isNotBlank()) {
-                putExtra(Intent.EXTRA_EMAIL, arrayOf(config.defaultReportEmail))
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, reportTitle.ifBlank { "YVGPSCAM PDF Report" })
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    "Attached YVGPSCAM PDF field report (${report.photoCount} captures, ${report.pageCount} pages)."
+                )
+                if (emailMode && config.defaultReportEmail.isNotBlank()) {
+                    putExtra(Intent.EXTRA_EMAIL, arrayOf(config.defaultReportEmail))
+                }
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(Intent.createChooser(intent, if (emailMode) "Email PDF Report" else "Share PDF Report"))
+        }.onFailure {
+            Toast.makeText(context, "Unable to share PDF report", Toast.LENGTH_SHORT).show()
         }
-        context.startActivity(Intent.createChooser(intent, if (emailMode) "Email PDF Report" else "Share PDF Report"))
     }
 
     Column(

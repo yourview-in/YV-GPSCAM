@@ -129,6 +129,7 @@ class LocationMetadataSyncWorker(
                     val localPhotos = photoRepo.getAllPhotosSnapshot()
 
                     for (photo in localPhotos) {
+                        if (photo.isVideo) continue
                         val detId = GoogleDriveBackupRepository.buildDeterministicBackupId(
                             photo.capturedAtMillis,
                             photo.displayName

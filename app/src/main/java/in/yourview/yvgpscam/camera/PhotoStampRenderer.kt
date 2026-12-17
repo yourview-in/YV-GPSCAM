@@ -44,6 +44,11 @@ class PhotoStampRenderer(private val context: Context) {
         deviceOrientationDegrees: Int = 0
     ): Bitmap {
         val output = source.copy(Bitmap.Config.ARGB_8888, true)
+            ?: Bitmap.createBitmap(
+                source.width.coerceAtLeast(1),
+                source.height.coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888
+            ).also { Canvas(it).drawBitmap(source, 0f, 0f, null) }
         val canvas = Canvas(output)
         val w = output.width.toFloat()
         val h = output.height.toFloat()
@@ -259,9 +264,10 @@ class PhotoStampRenderer(private val context: Context) {
                 )
             }
         } else if (config.layoutTemplate == StampLayoutTemplate.NAVIGATIONAL_COMPASS) {
+            val safeAzimuth = telemetry.compassAzimuth.takeIf { it.isFinite() } ?: 0f
             textLines.add(
                 StampTextLine(
-                    text = "Facing ${telemetry.compassCardinal} (${telemetry.compassAzimuth.roundToInt()}°)",
+                    text = "Facing ${telemetry.compassCardinal} (${safeAzimuth.roundToInt()}°)",
                     size = headlineFontSize * 0.94f,
                     color = Color.rgb(245, 197, 24),
                     typeface = typefaceBold
@@ -288,8 +294,8 @@ class PhotoStampRenderer(private val context: Context) {
                 )
             )
         } else if (config.layoutTemplate == StampLayoutTemplate.WEATHER_STATION) {
-            val tempStr = telemetry.weatherTempCelsius?.let { "${it.roundToInt()}°C" } ?: "--°C"
-            val altStr = telemetry.altitudeMeters?.let { "${it.roundToInt()}m ASL" } ?: "--m"
+            val tempStr = telemetry.weatherTempCelsius?.takeIf { it.isFinite() }?.let { "${it.roundToInt()}°C" } ?: "--°C"
+            val altStr = telemetry.altitudeMeters?.takeIf { it.isFinite() }?.let { "${it.roundToInt()}m ASL" } ?: "--m"
             textLines.add(
                 StampTextLine(
                     text = "CLIMATE $tempStr  •  $altStr",
@@ -403,13 +409,14 @@ class PhotoStampRenderer(private val context: Context) {
         }
 
         val metricsList = mutableListOf<Pair<String, Int>>()
+        val safeAzimuthMetric = telemetry.compassAzimuth.takeIf { it.isFinite() } ?: 0f
         if (config.showCompassAndSpeed) {
-            val windOrSpeed = telemetry.weatherWindKmh ?: telemetry.speedKmh
+            val windOrSpeed = (telemetry.weatherWindKmh ?: telemetry.speedKmh)?.takeIf { it.isFinite() }
             val speedStr = windOrSpeed?.let { String.format(Locale.US, "%.0f km/h", it) }
-                ?: "${telemetry.compassAzimuth.roundToInt()}° ${telemetry.compassCardinal}"
+                ?: "${safeAzimuthMetric.roundToInt()}° ${telemetry.compassCardinal}"
             metricsList.add(speedStr to Color.rgb(56, 189, 248))
             if (windOrSpeed != null) {
-                metricsList.add("${telemetry.compassAzimuth.roundToInt()}° ${telemetry.compassCardinal}" to Color.rgb(79, 195, 247))
+                metricsList.add("${safeAzimuthMetric.roundToInt()}° ${telemetry.compassCardinal}" to Color.rgb(79, 195, 247))
             }
         }
         if (config.showWeather && telemetry.weatherHumidityPercent != null) {
@@ -548,7 +555,7 @@ class PhotoStampRenderer(private val context: Context) {
         val contentLeft = cardRect.left + cardPadding
 
         // Left module: QR Code, Compass Dial, or Mini-Map
-        if (layout.useQrPanel && layout.qrBitmap != null) {
+        if (layout.useQrPanel && layout.qrBitmap != null && !layout.qrBitmap.isRecycled) {
             val qrSize = min(layout.leftModuleWidth, cardRect.height() - cardPadding * 2f - 22f * baseScale)
             val qrRect = RectF(contentLeft, cardRect.top + cardPadding, contentLeft + qrSize, cardRect.top + cardPadding + qrSize)
             drawRoundedBitmap(canvas, layout.qrBitmap, qrRect, 12f * baseScale, 255)
@@ -559,7 +566,7 @@ class PhotoStampRenderer(private val context: Context) {
                 textAlign = Paint.Align.CENTER
             }
             canvas.drawText("SCAN LOCATION", qrRect.centerX(), qrRect.bottom + 18f * baseScale, qrCapPaint)
-            layout.qrBitmap.recycle()
+            // Do NOT recycle layout.qrBitmap: it is owned by QrCodeHelper's shared LruCache.
         } else if (layout.useCompassPanel) {
             val dialRadius = min(layout.leftModuleWidth, cardRect.height() - cardPadding * 2f) * 0.44f
             val dialCenterX = contentLeft + layout.leftModuleWidth / 2f
@@ -620,8 +627,10 @@ class PhotoStampRenderer(private val context: Context) {
             targetSizePx = layout.logoBadgeSize.roundToInt().coerceAtLeast(64)
         )
         val logoRect = RectF(logoLeft, logoTop, logoLeft + layout.logoBadgeSize, logoTop + layout.logoBadgeSize)
-        drawRoundedBitmap(canvas, logoBmp, logoRect, 16f * baseScale, layout.logoAlphaInt)
-        logoBmp.recycle()
+        if (!logoBmp.isRecycled) {
+            drawRoundedBitmap(canvas, logoBmp, logoRect, 16f * baseScale, layout.logoAlphaInt)
+            logoBmp.recycle()
+        }
 
         val brandLabel = StampConfig.FIXED_BRAND_NAME
         val brandPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -634,10 +643,12 @@ class PhotoStampRenderer(private val context: Context) {
         val truncatedBrand = TextUtils.ellipsize(brandLabel, brandPaint, layout.brandColWidth, TextUtils.TruncateAt.END).toString()
         canvas.drawText(truncatedBrand, brandColCenterX, brandTextY, brandPaint)
 
+        val safeTemp = telemetry.weatherTempCelsius?.takeIf { it.isFinite() }
+        val safeAcc = telemetry.accuracyMeters?.takeIf { it.isFinite() }
         val rightSubText = when {
             config.showCameraIndicator -> if (isFrontCamera) "Front Cam" else "Rear Cam"
-            config.showWeather && telemetry.weatherTempCelsius != null -> "${telemetry.weatherTempCelsius.roundToInt()}°C"
-            else -> telemetry.accuracyMeters?.let { "GPS ±${it.roundToInt()}m" }
+            config.showWeather && safeTemp != null -> "${safeTemp.roundToInt()}°C"
+            else -> safeAcc?.let { "GPS ±${it.roundToInt()}m" }
                 ?: if (telemetry.hasFix) "GPS LOCK" else "WAIT GPS"
         }
         val accPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {

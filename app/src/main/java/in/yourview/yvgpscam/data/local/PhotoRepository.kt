@@ -42,8 +42,8 @@ class PhotoRepository(
             val uri = Uri.parse(photo.mediaUri)
             if (uri.scheme == "content") {
                 context.contentResolver.delete(uri, null, null)
-            } else if (uri.scheme == "file" && uri.path != null) {
-                File(uri.path!!).delete()
+            } else if (uri.scheme == "file") {
+                uri.path?.let { File(it).delete() }
             }
         }
         DcimGalleryExporter.deleteMirroredDcimCopy(context, photo.displayName)
@@ -58,8 +58,8 @@ class PhotoRepository(
                     val uri = Uri.parse(photo.mediaUri)
                     if (uri.scheme == "content") {
                         context.contentResolver.delete(uri, null, null)
-                    } else if (uri.scheme == "file" && uri.path != null) {
-                        File(uri.path!!).delete()
+                    } else if (uri.scheme == "file") {
+                        uri.path?.let { File(it).delete() }
                     }
                 }
                 DcimGalleryExporter.deleteMirroredDcimCopy(context, photo.displayName)
@@ -81,11 +81,12 @@ class PhotoRepository(
 
             photos.forEachIndexed { idx, photo ->
                 val baseFilename = formatTemplateFilename(photo, template, idx + 1)
-                val stem = baseFilename.removeSuffix(".jpg")
+                val ext = if (photo.isVideo || baseFilename.endsWith(".mp4", ignoreCase = true)) ".mp4" else ".jpg"
+                val stem = baseFilename.removeSuffix(".mp4").removeSuffix(".jpg")
                 var candidate = baseFilename
                 var suffix = 2
                 while (!seenNames.add(candidate.lowercase(Locale.US))) {
-                    candidate = "${stem}_$suffix.jpg"
+                    candidate = "${stem}_$suffix$ext"
                     suffix++
                 }
 
@@ -94,16 +95,19 @@ class PhotoRepository(
                 if (parsedUri.scheme == "content") {
                     runCatching {
                         val values = ContentValues().apply {
-                            put(MediaStore.Images.Media.DISPLAY_NAME, candidate)
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, candidate)
                         }
                         context.contentResolver.update(parsedUri, values, null, null)
                     }
-                } else if (parsedUri.scheme == "file" && !parsedUri.path.isNullOrBlank()) {
-                    val srcFile = File(parsedUri.path!!)
-                    if (srcFile.exists()) {
-                        val targetFile = File(srcFile.parentFile, candidate)
-                        if (srcFile.absolutePath == targetFile.absolutePath || srcFile.renameTo(targetFile)) {
-                            updatedUri = Uri.fromFile(targetFile).toString()
+                } else if (parsedUri.scheme == "file") {
+                    val filePath = parsedUri.path
+                    if (!filePath.isNullOrBlank()) {
+                        val srcFile = File(filePath)
+                        if (srcFile.exists()) {
+                            val targetFile = File(srcFile.parentFile, candidate)
+                            if (srcFile.absolutePath == targetFile.absolutePath || srcFile.renameTo(targetFile)) {
+                                updatedUri = Uri.fromFile(targetFile).toString()
+                            }
                         }
                     }
                 }
@@ -162,10 +166,13 @@ class PhotoRepository(
                 .replace("{index}", indexStr, ignoreCase = true)
                 .replace("{orig}", origStr, ignoreCase = true)
 
+            val ext = if (photo.isVideo) "mp4" else "jpg"
             var sanitized = expanded
                 .removeSuffix(".jpg")
                 .removeSuffix(".jpeg")
                 .removeSuffix(".JPG")
+                .removeSuffix(".mp4")
+                .removeSuffix(".MP4")
                 .replace(Regex("[^A-Za-z0-9._-]+"), "_")
                 .replace(Regex("_+"), "_")
                 .trim('_', '.')
@@ -175,7 +182,7 @@ class PhotoRepository(
                 sanitized = "${StampConfig.FIXED_BRAND_NAME}_$sanitized"
             }
 
-            return "$sanitized.jpg"
+            return "$sanitized.$ext"
         }
     }
 }

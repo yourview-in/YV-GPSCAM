@@ -3,6 +3,12 @@
     <external-files-path
         name="yvgpscam_pictures"
         path="Pictures/" />
+    <external-files-path
+        name="yvgpscam_movies"
+        path="Movies/" />
+    <external-files-path
+        name="yvgpscam_dcim"
+        path="DCIM/" />
     <cache-path
         name="yvgpscam_cache"
         path="/" />

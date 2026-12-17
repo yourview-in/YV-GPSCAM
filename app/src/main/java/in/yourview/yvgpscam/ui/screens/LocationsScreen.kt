@@ -2,6 +2,7 @@ package `in`.yourview.yvgpscam.ui.screens
 
 import android.content.Intent
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -253,6 +254,8 @@ fun LocationsScreen(
                                     onClick = {
                                         runCatching {
                                             context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                                        }.onFailure {
+                                            Toast.makeText(context, "Unable to open Location Settings", Toast.LENGTH_SHORT).show()
                                         }
                                     },
                                     modifier = Modifier.testTag("locations_enable_gps_button")
@@ -290,15 +293,18 @@ fun LocationsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            val currentLat = liveGps.latitude
+                            val currentLon = liveGps.longitude
+                            val currentMapBitmap = miniMapBitmap
                             Box(
                                 modifier = Modifier
                                     .size(64.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
                                     .then(
-                                        if (onOpenInAppMap != null && liveGps.latitude != null && liveGps.longitude != null) {
+                                        if (onOpenInAppMap != null && currentLat != null && currentLon != null) {
                                             Modifier.clickable {
-                                                onOpenInAppMap(liveGps.latitude!!, liveGps.longitude!!)
+                                                onOpenInAppMap(currentLat, currentLon)
                                             }
                                         } else {
                                             Modifier
@@ -306,9 +312,9 @@ fun LocationsScreen(
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (miniMapBitmap != null && !miniMapBitmap!!.isRecycled) {
+                                if (currentMapBitmap != null && !currentMapBitmap.isRecycled) {
                                     Image(
-                                        bitmap = miniMapBitmap!!.asImageBitmap(),
+                                        bitmap = currentMapBitmap.asImageBitmap(),
                                         contentDescription = "Current GPS location map",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
@@ -341,9 +347,11 @@ fun LocationsScreen(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (liveGps.latitude != null && liveGps.longitude != null) {
+                                val displayLat = liveGps.latitude
+                                val displayLon = liveGps.longitude
+                                if (displayLat != null && displayLon != null) {
                                     Text(
-                                        text = "${GpsTelemetry.formatSingleCoord(liveGps.latitude!!, true)}, ${GpsTelemetry.formatSingleCoord(liveGps.longitude!!, false)}",
+                                        text = "${GpsTelemetry.formatSingleCoord(displayLat, true)}, ${GpsTelemetry.formatSingleCoord(displayLon, false)}",
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontSize = 11.sp,
                                         color = TelemetryEmerald
@@ -614,13 +622,15 @@ fun LocationsScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    if (liveGps.hasFix) {
+                    val fillLat = liveGps.latitude
+                    val fillLon = liveGps.longitude
+                    if (liveGps.hasFix && fillLat != null && fillLon != null) {
                         OutlinedButton(
                             onClick = {
                                 if (shortName.isBlank()) shortName = liveGps.displayHeadlineAddress
                                 if (fullAddress.isBlank()) fullAddress = liveGps.addressLine
-                                latText = String.format(Locale.US, "%.6f", liveGps.latitude!!)
-                                lonText = String.format(Locale.US, "%.6f", liveGps.longitude!!)
+                                latText = String.format(Locale.US, "%.6f", fillLat)
+                                lonText = String.format(Locale.US, "%.6f", fillLon)
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -632,22 +642,24 @@ fun LocationsScreen(
                 }
             },
             confirmButton = {
-                val parsedLat = latText.toDoubleOrNull()
-                val parsedLon = lonText.toDoubleOrNull()
+                val parsedLat = latText.toDoubleOrNull()?.takeIf { it.isFinite() }
+                val parsedLon = lonText.toDoubleOrNull()?.takeIf { it.isFinite() }
                 val valid = shortName.isNotBlank() &&
                     parsedLat != null && parsedLat in -90.0..90.0 &&
                     parsedLon != null && parsedLon in -180.0..180.0
                 Button(
                     enabled = valid,
                     onClick = {
-                        viewModel.addManualLocation(
-                            shortName = shortName,
-                            fullAddress = fullAddress,
-                            latitude = parsedLat!!,
-                            longitude = parsedLon!!,
-                            activateImmediately = true
-                        )
-                        showAddDialog = false
+                        if (parsedLat != null && parsedLon != null) {
+                            viewModel.addManualLocation(
+                                shortName = shortName,
+                                fullAddress = fullAddress,
+                                latitude = parsedLat,
+                                longitude = parsedLon,
+                                activateImmediately = true
+                            )
+                            showAddDialog = false
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ShutterGold,

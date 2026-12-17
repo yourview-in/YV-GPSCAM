@@ -656,7 +656,7 @@ fun StampStudioScreen(
 
                         AdvanceFieldRow(
                             label = "Weather & Humidity",
-                            valuePreview = previewTelemetry.weatherTempCelsius?.let {
+                            valuePreview = previewTelemetry.weatherTempCelsius?.takeIf { it.isFinite() }?.let {
                                 "${it.roundToInt()}°C · ${previewTelemetry.weatherHumidityPercent ?: 0}%"
                             } ?: "Auto when online",
                             checked = config.showWeather,
@@ -668,7 +668,7 @@ fun StampStudioScreen(
 
                         AdvanceFieldRow(
                             label = "Wind Speed & Compass",
-                            valuePreview = "${(previewTelemetry.weatherWindKmh ?: previewTelemetry.speedKmh ?: 0f).roundToInt()} km/h · ${previewTelemetry.compassCardinal}",
+                            valuePreview = "${(previewTelemetry.weatherWindKmh ?: previewTelemetry.speedKmh ?: 0f).takeIf { it.isFinite() }?.roundToInt() ?: 0} km/h · ${previewTelemetry.compassCardinal}",
                             checked = config.showCompassAndSpeed,
                             onToggle = {
                                 viewModel.updateStampConfig { it.copy(showCompassAndSpeed = !it.showCompassAndSpeed) }
@@ -678,7 +678,7 @@ fun StampStudioScreen(
 
                         AdvanceFieldRow(
                             label = "Altitude",
-                            valuePreview = previewTelemetry.altitudeMeters?.let { "${it.roundToInt()} m" } ?: "-- m",
+                            valuePreview = previewTelemetry.altitudeMeters?.takeIf { it.isFinite() }?.let { "${it.roundToInt()} m" } ?: "-- m",
                             checked = config.showAltitude,
                             onToggle = {
                                 viewModel.updateStampConfig { it.copy(showAltitude = !it.showAltitude) }
@@ -688,7 +688,7 @@ fun StampStudioScreen(
 
                         AdvanceFieldRow(
                             label = "Magnetic Field",
-                            valuePreview = previewTelemetry.magneticFieldMicroTesla?.let { "${it.roundToInt()} µT" } ?: "-- µT",
+                            valuePreview = previewTelemetry.magneticFieldMicroTesla?.takeIf { it.isFinite() }?.let { "${it.roundToInt()} µT" } ?: "-- µT",
                             checked = config.showMagneticField,
                             onToggle = {
                                 viewModel.updateStampConfig { it.copy(showMagneticField = !it.showMagneticField) }
@@ -698,7 +698,7 @@ fun StampStudioScreen(
 
                         AdvanceFieldRow(
                             label = "Pressure",
-                            valuePreview = previewTelemetry.pressureHpa?.let { "${it.roundToInt()} hPa" } ?: "Device barometer",
+                            valuePreview = previewTelemetry.pressureHpa?.takeIf { it.isFinite() }?.let { "${it.roundToInt()} hPa" } ?: "Device barometer",
                             checked = config.showPressure,
                             onToggle = {
                                 viewModel.updateStampConfig { it.copy(showPressure = !it.showPressure) }
@@ -708,7 +708,7 @@ fun StampStudioScreen(
 
                         AdvanceFieldRow(
                             label = "Accuracy",
-                            valuePreview = previewTelemetry.accuracyMeters?.let { "±${it.roundToInt()} m" } ?: "-- m",
+                            valuePreview = previewTelemetry.accuracyMeters?.takeIf { it.isFinite() }?.let { "±${it.roundToInt()} m" } ?: "-- m",
                             checked = config.showAccuracy,
                             onToggle = {
                                 viewModel.updateStampConfig { it.copy(showAccuracy = !it.showAccuracy) }

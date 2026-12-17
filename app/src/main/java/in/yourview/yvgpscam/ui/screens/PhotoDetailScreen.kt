@@ -144,9 +144,10 @@ fun PhotoDetailScreen(
     val stampConfig by galleryViewModel.stampConfig.collectAsStateWithLifecycle()
 
     val pagerPhotos: List<CapturedPhotoEntity> = remember(allPhotos, fallbackPhoto, photoId) {
+        val fb = fallbackPhoto
         when {
             allPhotos.any { it.id == photoId } -> allPhotos
-            fallbackPhoto != null -> listOf(fallbackPhoto!!) + allPhotos.filter { it.id != photoId }
+            fb != null -> listOf(fb) + allPhotos.filter { it.id != photoId }
             else -> allPhotos
         }
     }
@@ -282,7 +283,11 @@ fun PhotoDetailScreen(
             putExtra(Intent.EXTRA_TEXT, caption)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(shareIntent, "Share Geotagged Capture"))
+        runCatching {
+            context.startActivity(Intent.createChooser(shareIntent, "Share Geotagged Capture"))
+        }.onFailure {
+            Toast.makeText(context, "No compatible share app found", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun openVideoExternally(photo: CapturedPhotoEntity) {
@@ -1034,9 +1039,13 @@ fun PhotoDetailScreen(
                                 OutlinedButton(
                                     onClick = {
                                         val coordText = String.format(Locale.US, "%.6f, %.6f", lat, lon)
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        clipboard.setPrimaryClip(ClipData.newPlainText("GPS Coordinates", coordText))
-                                        Toast.makeText(context, "Copied $coordText", Toast.LENGTH_SHORT).show()
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        if (clipboard != null) {
+                                            clipboard.setPrimaryClip(ClipData.newPlainText("GPS Coordinates", coordText))
+                                            Toast.makeText(context, "Copied $coordText", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "Clipboard unavailable", Toast.LENGTH_SHORT).show()
+                                        }
                                     },
                                     modifier = Modifier
                                         .weight(1f)

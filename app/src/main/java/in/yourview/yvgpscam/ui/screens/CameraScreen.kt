@@ -18,6 +18,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.DynamicRange
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
@@ -27,10 +28,7 @@ import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.FileOutputOptions
-import androidx.camera.video.Quality
-import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
@@ -187,11 +185,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import `in`.yourview.yvgpscam.R
+import `in`.yourview.yvgpscam.camera.CameraVideoCapabilityHelper
 import `in`.yourview.yvgpscam.data.model.GpsSignalState
 import `in`.yourview.yvgpscam.data.model.ScreenTapAction
 import `in`.yourview.yvgpscam.data.model.StampOrientationMode
 import `in`.yourview.yvgpscam.data.model.StampPosition
-import `in`.yourview.yvgpscam.data.model.VideoQualityLevel
 import `in`.yourview.yvgpscam.data.model.VolumeButtonAction
 import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
 import `in`.yourview.yvgpscam.ui.components.CameraQuickToolsDrawer
@@ -527,7 +525,10 @@ fun CameraScreen(
     var activeVideoFrontCamera by remember { mutableStateOf(false) }
     var isVideoPaused by remember { mutableStateOf(false) }
     var isVideoBoundWithCamera by remember { mutableStateOf(false) }
+    var isVideoCaptureSupportedForLens by remember { mutableStateOf(true) }
+    var boundVideoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var pendingStartQuickVideo by remember { mutableStateOf(false) }
+    var pendingQuickVideoFromLongPress by remember { mutableStateOf(false) }
     var isTorchEnabled by remember { mutableStateOf(false) }
     var isBurstMode by remember { mutableStateOf(false) }
     var exposureIndex by remember { mutableIntStateOf(0) }
@@ -641,22 +642,6 @@ fun CameraScreen(
             .build()
     }
 
-    val videoCapture = remember(stampConfig.videoQuality) {
-        val qualitySelector = when (stampConfig.videoQuality) {
-            VideoQualityLevel.UHD_4K -> QualitySelector.from(
-                Quality.UHD,
-                FallbackStrategy.higherQualityOrLowerThan(Quality.FHD)
-            )
-            VideoQualityLevel.FHD_1080P -> QualitySelector.from(
-                Quality.FHD,
-                FallbackStrategy.higherQualityOrLowerThan(Quality.HD)
-            )
-            VideoQualityLevel.HD_720P -> QualitySelector.from(Quality.HD)
-        }
-        val recorder = Recorder.Builder().setQualitySelector(qualitySelector).build()
-        VideoCapture.withOutput(recorder)
-    }
-
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     val qrAnalysisExecutor = remember { Executors.newSingleThreadExecutor() }
     var lastQrScanMs by remember { mutableLongStateOf(0L) }
@@ -742,9 +727,9 @@ fun CameraScreen(
         imageCapture.flashMode = hudState.flashMode
     }
 
-    LaunchedEffect(deviceOrientation, imageCapture) {
+    LaunchedEffect(deviceOrientation, imageCapture, boundVideoCapture) {
         imageCapture.targetRotation = deviceOrientation.surfaceRotation
-        videoCapture.targetRotation = deviceOrientation.surfaceRotation
+        boundVideoCapture?.targetRotation = deviceOrientation.surfaceRotation
     }
 
     LaunchedEffect(hudState.zoomRatio, activeCamera) {
@@ -849,6 +834,7 @@ fun CameraScreen(
     fun stopVideoRecording() {
         val currentRec = activeRecording
         pendingStartQuickVideo = false
+        pendingQuickVideoFromLongPress = false
         if (currentRec != null) {
             currentRec.stop()
             activeRecording = null
@@ -875,11 +861,27 @@ fun CameraScreen(
     fun startVideoRecording(fromLongPress: Boolean) {
         if (!hasCameraPermission || activeRecording != null) return
 
+        if (!isVideoCaptureSupportedForLens) {
+            pendingStartQuickVideo = false
+            pendingQuickVideoFromLongPress = false
+            viewModel.setStatusMessage("Video recording is unavailable on this camera")
+            return
+        }
+
         // Legacy 2-stream camera hardware fallback: switch to Video mode & start right after rebind
         if (!isVideoBoundWithCamera && hudState.captureMode != CameraCaptureMode.VIDEO) {
             pendingStartQuickVideo = true
+            pendingQuickVideoFromLongPress = fromLongPress
             viewModel.setCaptureMode(CameraCaptureMode.VIDEO)
             viewModel.setStatusMessage("Switching to video capture…")
+            return
+        }
+
+        val activeVideoCapture = boundVideoCapture
+        if (activeVideoCapture == null || !isVideoBoundWithCamera) {
+            pendingStartQuickVideo = false
+            pendingQuickVideoFromLongPress = false
+            viewModel.setStatusMessage("Video capture is not ready on this camera")
             return
         }
 
@@ -888,7 +890,7 @@ fun CameraScreen(
         if (tempVideoFile.exists()) tempVideoFile.delete()
         val outputOptions = FileOutputOptions.Builder(tempVideoFile).build()
 
-        val pending = videoCapture.output.prepareRecording(context, outputOptions).apply {
+        val pending = activeVideoCapture.output.prepareRecording(context, outputOptions).apply {
             if (stampConfig.recordVideoWithVoice && hasAudioPermission) {
                 withAudioEnabled()
             }
@@ -942,8 +944,9 @@ fun CameraScreen(
                 isQuickHold = false,
                 isQuickLocked = false
             )
-            if (fromLongPress && hudState.captureMode != CameraCaptureMode.VIDEO) {
+            if (fromLongPress && hudState.captureMode != CameraCaptureMode.VIDEO && isVideoCaptureSupportedForLens) {
                 pendingStartQuickVideo = true
+                pendingQuickVideoFromLongPress = true
                 viewModel.setCaptureMode(CameraCaptureMode.VIDEO)
             } else {
                 viewModel.setStatusMessage(err.message ?: "Unable to start video recording")
@@ -955,8 +958,10 @@ fun CameraScreen(
 
     LaunchedEffect(isVideoBoundWithCamera, pendingStartQuickVideo) {
         if (pendingStartQuickVideo && isVideoBoundWithCamera && activeRecording == null) {
+            val useQuickHold = pendingQuickVideoFromLongPress
             pendingStartQuickVideo = false
-            startVideoRecording(fromLongPress = false)
+            pendingQuickVideoFromLongPress = false
+            startVideoRecording(fromLongPress = useQuickHold)
         }
     }
 
@@ -1304,7 +1309,7 @@ fun CameraScreen(
                 hudState.lensFacing,
                 hudState.captureMode,
                 stampConfig.qrDetectionEnabled,
-                videoCapture,
+                stampConfig.videoQuality,
                 imageCapture,
                 resolutionSelector
             ) {
@@ -1318,76 +1323,77 @@ fun CameraScreen(
                             .also {
                                 it.surfaceProvider = previewView.surfaceProvider
                             }
-                        val selector = CameraSelector.Builder()
+
+                        val requestedSelector = CameraSelector.Builder()
                             .requireLensFacing(hudState.lensFacing)
                             .build()
+                        val selector = when {
+                            runCatching { provider.hasCamera(requestedSelector) }.getOrDefault(false) -> requestedSelector
+                            runCatching { provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) }.getOrDefault(false) -> {
+                                viewModel.setStatusMessage("Selected camera unavailable — using rear camera")
+                                CameraSelector.DEFAULT_BACK_CAMERA
+                            }
+                            runCatching { provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) }.getOrDefault(false) -> {
+                                viewModel.setStatusMessage("Selected camera unavailable — using front camera")
+                                CameraSelector.DEFAULT_FRONT_CAMERA
+                            }
+                            else -> provider.availableCameraInfos.firstOrNull()?.cameraSelector ?: requestedSelector
+                        }
+
+                        val targetCameraInfo = runCatching { provider.getCameraInfo(selector) }.getOrNull()
+                        val supportedQualities = if (targetCameraInfo != null) {
+                            CameraVideoCapabilityHelper.getSupportedQualities(targetCameraInfo)
+                        } else {
+                            emptyList()
+                        }
+
+                        val effectiveVideoCapture = if (supportedQualities.isNotEmpty()) {
+                            val qualitySelector = CameraVideoCapabilityHelper.buildQualitySelector(
+                                desired = stampConfig.videoQuality,
+                                supportedQualities = supportedQualities
+                            )
+                            val recorder = Recorder.Builder()
+                                .setQualitySelector(qualitySelector)
+                                .build()
+                            VideoCapture.Builder(recorder)
+                                .setDynamicRange(DynamicRange.SDR)
+                                .setTargetRotation(deviceOrientation.surfaceRotation)
+                                .build()
+                        } else {
+                            null
+                        }
+
+                        isVideoCaptureSupportedForLens = effectiveVideoCapture != null
+                        boundVideoCapture = effectiveVideoCapture
+                        if (effectiveVideoCapture == null) {
+                            pendingStartQuickVideo = false
+                            pendingQuickVideoFromLongPress = false
+                        }
+
                         provider.unbindAll()
 
                         val cam = if (hudState.captureMode == CameraCaptureMode.VIDEO) {
                             imageAnalysis.clearAnalyzer()
-                            isVideoBoundWithCamera = true
-                            provider.bindToLifecycle(
-                                lifecycleOwner,
-                                selector,
-                                preview,
-                                videoCapture
-                            )
-                        } else if (stampConfig.qrDetectionEnabled) {
-                            imageAnalysis.setAnalyzer(qrAnalysisExecutor) { proxy ->
-                                val now = System.currentTimeMillis()
-                                if (now - lastQrScanMs >= 700L) {
-                                    lastQrScanMs = now
-                                    val plane = proxy.planes.firstOrNull()
-                                    if (plane != null) {
-                                        val buf = plane.buffer
-                                        val bytes = ByteArray(buf.remaining())
-                                        buf.get(bytes)
-                                        val decoded = QrCodeHelper.decodeQrFromYPlane(
-                                            yBytes = bytes,
-                                            width = proxy.width,
-                                            height = proxy.height
-                                        )
-                                        if (decoded != null) {
-                                            viewModel.updateDetectedQrCode(decoded)
-                                        }
-                                    }
+                            if (effectiveVideoCapture != null) {
+                                runCatching {
+                                    isVideoBoundWithCamera = true
+                                    provider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        selector,
+                                        preview,
+                                        effectiveVideoCapture
+                                    )
+                                }.getOrElse {
+                                    provider.unbindAll()
+                                    isVideoBoundWithCamera = false
+                                    provider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        selector,
+                                        preview,
+                                        imageCapture
+                                    )
                                 }
-                                proxy.close()
-                            }
-                            runCatching {
-                                isVideoBoundWithCamera = true
-                                provider.bindToLifecycle(
-                                    lifecycleOwner,
-                                    selector,
-                                    preview,
-                                    imageCapture,
-                                    videoCapture,
-                                    imageAnalysis
-                                )
-                            }.recoverCatching {
-                                provider.unbindAll()
-                                imageAnalysis.clearAnalyzer()
-                                isVideoBoundWithCamera = true
-                                provider.bindToLifecycle(
-                                    lifecycleOwner,
-                                    selector,
-                                    preview,
-                                    imageCapture,
-                                    videoCapture
-                                )
-                            }.recoverCatching {
-                                provider.unbindAll()
-                                isVideoBoundWithCamera = false
-                                provider.bindToLifecycle(
-                                    lifecycleOwner,
-                                    selector,
-                                    preview,
-                                    imageCapture,
-                                    imageAnalysis
-                                )
-                            }.getOrElse {
-                                provider.unbindAll()
-                                imageAnalysis.clearAnalyzer()
+                            } else {
                                 isVideoBoundWithCamera = false
                                 provider.bindToLifecycle(
                                     lifecycleOwner,
@@ -1396,19 +1402,126 @@ fun CameraScreen(
                                     imageCapture
                                 )
                             }
+                        } else if (stampConfig.qrDetectionEnabled) {
+                            imageAnalysis.setAnalyzer(qrAnalysisExecutor) { proxy ->
+                                try {
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastQrScanMs >= 700L) {
+                                        lastQrScanMs = now
+                                        val plane = proxy.planes.firstOrNull()
+                                        if (plane != null) {
+                                            val buf = plane.buffer
+                                            val bytes = ByteArray(buf.remaining())
+                                            buf.get(bytes)
+                                            val decoded = QrCodeHelper.decodeQrFromYPlane(
+                                                yBytes = bytes,
+                                                width = proxy.width,
+                                                height = proxy.height
+                                            )
+                                            if (decoded != null) {
+                                                viewModel.updateDetectedQrCode(decoded)
+                                            }
+                                        }
+                                    }
+                                } finally {
+                                    proxy.close()
+                                }
+                            }
+                            if (effectiveVideoCapture != null) {
+                                val supportsFourStreams =
+                                    CameraVideoCapabilityHelper.supportsConcurrentFourUseCases(targetCameraInfo)
+                                val fourStreamBound = if (supportsFourStreams) {
+                                    runCatching {
+                                        isVideoBoundWithCamera = true
+                                        provider.bindToLifecycle(
+                                            lifecycleOwner,
+                                            selector,
+                                            preview,
+                                            imageCapture,
+                                            effectiveVideoCapture,
+                                            imageAnalysis
+                                        )
+                                    }.getOrNull()
+                                } else {
+                                    null
+                                }
+                                fourStreamBound ?: runCatching {
+                                    provider.unbindAll()
+                                    imageAnalysis.clearAnalyzer()
+                                    isVideoBoundWithCamera = true
+                                    provider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        selector,
+                                        preview,
+                                        imageCapture,
+                                        effectiveVideoCapture
+                                    )
+                                }.recoverCatching {
+                                    provider.unbindAll()
+                                    isVideoBoundWithCamera = false
+                                    provider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        selector,
+                                        preview,
+                                        imageCapture,
+                                        imageAnalysis
+                                    )
+                                }.getOrElse {
+                                    provider.unbindAll()
+                                    imageAnalysis.clearAnalyzer()
+                                    isVideoBoundWithCamera = false
+                                    provider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        selector,
+                                        preview,
+                                        imageCapture
+                                    )
+                                }
+                            } else {
+                                runCatching {
+                                    isVideoBoundWithCamera = false
+                                    provider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        selector,
+                                        preview,
+                                        imageCapture,
+                                        imageAnalysis
+                                    )
+                                }.getOrElse {
+                                    provider.unbindAll()
+                                    imageAnalysis.clearAnalyzer()
+                                    isVideoBoundWithCamera = false
+                                    provider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        selector,
+                                        preview,
+                                        imageCapture
+                                    )
+                                }
+                            }
                         } else {
                             imageAnalysis.clearAnalyzer()
-                            runCatching {
-                                isVideoBoundWithCamera = true
-                                provider.bindToLifecycle(
-                                    lifecycleOwner,
-                                    selector,
-                                    preview,
-                                    imageCapture,
-                                    videoCapture
-                                )
-                            }.getOrElse {
-                                provider.unbindAll()
+                            if (effectiveVideoCapture != null) {
+                                runCatching {
+                                    isVideoBoundWithCamera = true
+                                    provider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        selector,
+                                        preview,
+                                        imageCapture,
+                                        effectiveVideoCapture
+                                    )
+                                }.getOrElse {
+                                    provider.unbindAll()
+                                    isVideoBoundWithCamera = false
+                                    provider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        selector,
+                                        preview,
+                                        imageCapture
+                                    )
+                                }
+                            } else {
                                 isVideoBoundWithCamera = false
                                 provider.bindToLifecycle(
                                     lifecycleOwner,
@@ -2172,9 +2285,10 @@ fun CameraScreen(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (latestPhoto != null) {
+                        val thumbPhoto = latestPhoto
+                        if (thumbPhoto != null) {
                             AsyncImage(
-                                model = latestPhoto!!.mediaUri,
+                                model = thumbPhoto.mediaUri,
                                 contentDescription = "Open latest capture collection",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -2348,7 +2462,11 @@ fun CameraScreen(
                                 val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                                     data = Uri.fromParts("package", context.packageName, null)
                                 }
-                                context.startActivity(intent)
+                                runCatching {
+                                    context.startActivity(intent)
+                                }.onFailure {
+                                    Toast.makeText(context, "Unable to open App Settings", Toast.LENGTH_SHORT).show()
+                                }
                             },
                             onImportPhoto = {
                                 photoImportLauncher.launch(
@@ -3006,8 +3124,9 @@ internal fun ProShutterButton(
                                     wasCanceled = true
                                 }
                             }
-                            if (releasedUp != null) {
-                                releasedUp!!.consume()
+                            val upChange = releasedUp
+                            if (upChange != null) {
+                                upChange.consume()
                                 latestOnTap()
                             } else if (!wasCanceled) {
                                 val canQuickVideo = latestMode != CameraCaptureMode.VIDEO &&
