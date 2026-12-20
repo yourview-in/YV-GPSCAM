@@ -76,15 +76,16 @@ jobs:
           rm -f candidate_source.jks
           echo "Unified debug.keystore and my-upload-key.jks loaded from KEYSTORE_BASE64 (source alias: ${LOADED_ALIAS})."
 
-          DBG_SHA1=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | awk -F': ' '/SHA1:/{print $2; exit}')
-          REL_SHA1=$(keytool -list -v -keystore my-upload-key.jks -alias upload -storepass "$STORE_PW" -keypass "$KEY_PW" | awk -F': ' '/SHA1:/{print $2; exit}')
+          DBG_SHA1=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | awk -F': ' '/SHA1:/{gsub(/:/, "", $NF); print tolower($NF); exit}')
+          REL_SHA1=$(keytool -list -v -keystore my-upload-key.jks -alias upload -storepass "$STORE_PW" -keypass "$KEY_PW" | awk -F': ' '/SHA1:/{gsub(/:/, "", $NF); print tolower($NF); exit}')
           echo "Unified Debug APK SHA1:       $DBG_SHA1"
           echo "Unified Release APK/AAB SHA1: $REL_SHA1"
-          if [ "$DBG_SHA1" != "$REL_SHA1" ]; then
-            echo "::error::Keystore SHA-1 mismatch detected ($DBG_SHA1 vs $REL_SHA1)!"
+          if [ -z "$DBG_SHA1" ] || [ -z "$REL_SHA1" ] || [ "$DBG_SHA1" != "$REL_SHA1" ]; then
+            echo "::error::Keystore SHA-1 missing or mismatch detected ($DBG_SHA1 vs $REL_SHA1)!"
             exit 1
           fi
 
+          echo "EXPECTED_KEYSTORE_SHA1=$REL_SHA1" >> "$GITHUB_ENV"
           echo "KEYSTORE_PATH=$PWD/my-upload-key.jks" >> "$GITHUB_ENV"
           echo "STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
           echo "KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
@@ -158,15 +159,18 @@ jobs:
             DBG_OUT_SHA1=$("$APKSIGNER" verify --print-certs "release-apk/${DEBUG_APK_NAME}" | awk -F': ' '/SHA-1 digest:/{print tolower($NF); exit}')
             REL_OUT_SHA1=$("$APKSIGNER" verify --print-certs "release-apk/${RELEASE_APK_NAME}" | awk -F': ' '/SHA-1 digest:/{print tolower($NF); exit}')
             AAB_OUT_SHA1=$(keytool -printcert -jarfile "release-apk/${RELEASE_AAB_NAME}" | awk -F': ' '/SHA1:/{gsub(/:/, "", $NF); print tolower($NF); exit}')
-            echo "Verified output SHA1 -> APK=${DBG_OUT_SHA1} | ReleaseAPK=${REL_OUT_SHA1} | AAB=${AAB_OUT_SHA1}"
-            if [ -n "$DBG_OUT_SHA1" ] && [ -n "$REL_OUT_SHA1" ] && [ "$DBG_OUT_SHA1" != "$REL_OUT_SHA1" ]; then
-              echo "::error::Signed APK mismatch ($DBG_OUT_SHA1 vs $REL_OUT_SHA1)"
+            echo "Verified output SHA1 -> Expected=${EXPECTED_KEYSTORE_SHA1} | APK=${DBG_OUT_SHA1} | ReleaseAPK=${REL_OUT_SHA1} | AAB=${AAB_OUT_SHA1}"
+            if [ -z "$DBG_OUT_SHA1" ] || [ -z "$REL_OUT_SHA1" ] || [ -z "$AAB_OUT_SHA1" ]; then
+              echo "::error::Could not extract SHA-1 from one or more signed outputs!"
               exit 1
             fi
-            if [ -n "$DBG_OUT_SHA1" ] && [ -n "$AAB_OUT_SHA1" ] && [ "$DBG_OUT_SHA1" != "$AAB_OUT_SHA1" ]; then
-              echo "::error::Signed APK vs AAB mismatch ($DBG_OUT_SHA1 vs $AAB_OUT_SHA1)"
+            if [ "$DBG_OUT_SHA1" != "$EXPECTED_KEYSTORE_SHA1" ] || [ "$REL_OUT_SHA1" != "$EXPECTED_KEYSTORE_SHA1" ] || [ "$AAB_OUT_SHA1" != "$EXPECTED_KEYSTORE_SHA1" ]; then
+              echo "::error::Output SHA-1 does not match KEYSTORE_BASE64 ($EXPECTED_KEYSTORE_SHA1): APK=$DBG_OUT_SHA1 ReleaseAPK=$REL_OUT_SHA1 AAB=$AAB_OUT_SHA1"
               exit 1
             fi
+          else
+            echo "::error::apksigner not found — refusing to ship unverified APK signatures!"
+            exit 1
           fi
 
           RELEASE_NOTES=$(git log -1 --pretty=%s || echo "Automated APK & Play Console AAB build")
