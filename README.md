@@ -3,12 +3,12 @@ Whether you are documenting field work, traveling, or verifying deliveries, YVGP
 
 📍 Key Features
 
-• Automatic GPS Geotagging: Instantly stamp your photos with exact latitude, longitude, and full street address.
+• Automatic GPS Geotagging: Instantly stamp your photos and videos with Decimal, DMS, UTM, or MGRS coordinates, Plus Codes, and full street addresses.
 • Live Map Overlays: Choose from Normal, Satellite, Terrain, or Hybrid map views to display right on your image.
 • Accurate Date & Time Stamps: Record the exact date, time, and time zone in multiple customizable formats.
-• Environmental & Sensor Data: Include live weather, temperature, wind speed, humidity, altitude, and compass direction.
-• Custom Branding & Notes: Add your company logo, project name, custom notes, or hashtags to organize your documentation.
-• Flexible Stamp Templates: Switch between clean and detailed stamp layouts, or customize fonts and colors to match your needs.
+• Environmental & Sensor Data: Include live weather, temperature, wind speed, humidity, altitude, barometric pressure, and compass direction in Metric or Imperial units.
+• Custom Branding & Notes: Add your brand mark, project name, custom notes, or hashtags to organize your documentation.
+• Flexible Stamp Templates & Reports: Switch between 12 stamp layouts, or export geotagged records as PDF reports, Google Earth KML, or CSV field logs.
 • Offline GPS Support: Capture accurate coordinates even in remote areas without an active internet connection.
 
 💼 Who Is YVGPSCAM For?

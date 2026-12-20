@@ -21,8 +21,8 @@ android {
     val propVersionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toIntOrNull()
     val propVersionName = (project.findProperty("APP_VERSION_NAME") as? String)?.trim()?.takeIf { it.isNotBlank() }
     val propUpdateFeedUrl = (project.findProperty("UPDATE_MANIFEST_URL") as? String)?.trim().orEmpty().replace("\"", "")
-    versionCode = propVersionCode ?: 2
-    versionName = propVersionName ?: "1.1.0"
+    versionCode = propVersionCode ?: 1002
+    versionName = propVersionName ?: "1.1.1002"
     buildConfigField("String", "DEFAULT_UPDATE_MANIFEST_URL", "\"$propUpdateFeedUrl\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

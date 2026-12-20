@@ -59,7 +59,6 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.filled.Visibility
 import androidx.core.content.ContextCompat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -68,7 +67,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -175,7 +173,6 @@ fun SettingsScreen(
     val installedBuild = remember(context) { AppUpdateCoordinator.resolveInstalledBuildInfo(context) }
     val config by viewModel.stampConfig.collectAsStateWithLifecycle()
     val adStats by AppAdManager.stats.collectAsStateWithLifecycle()
-    val isBannerCollapsed by AppAdManager.isBannerCollapsed.collectAsStateWithLifecycle()
     var activeDialog by remember { mutableStateOf(SettingsChoiceDialog.NONE) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -631,45 +628,29 @@ fun SettingsScreen(
                             }
                         }
                         Text(
-                            text = "Loads: ${adStats.bannerLoads} banner, ${adStats.interstitialLoads} interstitial • Banners dock below controls on every screen and can be temporarily minimized with the arrow button. While minimized, AdMob pauses new impressions until expanded.",
+                            text = "Loads: ${adStats.bannerLoads} banner, ${adStats.interstitialLoads} interstitial • Full-width banners remain docked below controls on every screen.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Button(
+                            onClick = {
+                                AppAdManager.showInterstitialNowForPreview(context.findActivity()) { message ->
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ShutterGold,
+                                contentColor = Color(0xFF141619)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_show_interstitial_button")
                         ) {
-                            OutlinedButton(
-                                onClick = { AppAdManager.toggleBannerCollapsed() },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("settings_toggle_banner_visibility_button")
-                            ) {
-                                Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (isBannerCollapsed) "Show Banner" else "Hide Banner", maxLines = 1)
-                            }
-                            Button(
-                                onClick = {
-                                    AppAdManager.showInterstitialNowForPreview(context.findActivity()) { message ->
-                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = ShutterGold,
-                                    contentColor = Color(0xFF141619)
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("settings_show_interstitial_button")
-                            ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Test Interstitial", fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 12.sp)
-                            }
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Test Interstitial", fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }

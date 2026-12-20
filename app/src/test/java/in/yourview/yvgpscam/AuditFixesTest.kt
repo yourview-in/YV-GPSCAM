@@ -1000,7 +1000,7 @@ class AuditFixesTest {
     }
 
     @Test
-    fun `AppAdManager supports official test IDs, impression counters, and collapsible arrow toggle`() {
+    fun `AppAdManager supports official test IDs, impression counters, and full-width banner rendering`() {
         val manager = `in`.yourview.yvgpscam.ads.AppAdManager
         manager.resetStateForTests()
 
@@ -1022,23 +1022,14 @@ class AuditFixesTest {
         assertEquals(2, manager.stats.value.bannerImpressions)
         assertEquals(2, manager.stats.value.totalImpressions)
 
-        // Banner arrow toggle works and keeps track of toggle count
-        assertFalse(manager.isBannerCollapsed.value)
-        manager.toggleBannerCollapsed()
-        assertTrue(manager.isBannerCollapsed.value)
-        assertEquals(1, manager.stats.value.bannerCollapseToggles)
-
-        // Compose rendering of collapsed vs expanded AdBannerSlot
+        // Compose rendering of always-visible full-width AdBannerSlot
         composeRule.setContent {
             YvGpsCamTheme {
                 `in`.yourview.yvgpscam.ui.components.AdBannerSlot(placementId = "unit_test")
             }
         }
-        composeRule.onNodeWithTag("ad_banner_collapsed_bar_unit_test").assertIsDisplayed()
-        composeRule.onNodeWithTag("ad_banner_toggle_arrow_unit_test").assertIsDisplayed()
-        composeRule.onNodeWithTag("ad_banner_toggle_arrow_unit_test").performClick()
-        assertFalse(manager.isBannerCollapsed.value)
         composeRule.onNodeWithTag("ad_banner_slot_unit_test").assertIsDisplayed()
+        composeRule.onNodeWithTag("ad_banner_toggle_arrow_unit_test").assertDoesNotExist()
 
         manager.resetStateForTests()
     }

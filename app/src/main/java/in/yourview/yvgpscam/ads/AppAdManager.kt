@@ -31,8 +31,7 @@ data class AdSessionStats(
     val bannerFailures: Int = 0,
     val interstitialLoads: Int = 0,
     val interstitialImpressions: Int = 0,
-    val interstitialFailures: Int = 0,
-    val bannerCollapseToggles: Int = 0
+    val interstitialFailures: Int = 0
 ) {
     val totalImpressions: Int
         get() = bannerImpressions + interstitialImpressions
@@ -46,7 +45,7 @@ data class AdSessionStats(
  *   emulators and real phones before Play Store publication, plus preserved production IDs.
  * - Live verified impression/load counters driven strictly by AdMob SDK callbacks
  *   (`onAdLoaded` / `onAdImpression`) so only real AdMob-compliant impressions are counted.
- * - Docked collapsible banners with a temporary collapse arrow (never permanently stopping ads).
+ * - Dedicated docked full-width banners below controls on every screen (never overlapping UI).
  * - Interstitial ads on natural screen transitions with calm pacing (60s cold-start grace,
  *   4-minute cooldown, 3 transitions) plus an instant "Show Test Interstitial" trigger in Settings.
  */
@@ -85,9 +84,6 @@ object AppAdManager {
     private val _useTestAds = MutableStateFlow(true)
     val useTestAds: StateFlow<Boolean> = _useTestAds.asStateFlow()
 
-    private val _isBannerCollapsed = MutableStateFlow(false)
-    val isBannerCollapsed: StateFlow<Boolean> = _isBannerCollapsed.asStateFlow()
-
     private val _stats = MutableStateFlow(AdSessionStats())
     val stats: StateFlow<AdSessionStats> = _stats.asStateFlow()
 
@@ -106,12 +102,6 @@ object AppAdManager {
             isLoadingFullscreen = false
             context?.applicationContext?.let { preloadFullscreenAd(it) }
         }
-    }
-
-    fun toggleBannerCollapsed() {
-        val next = !_isBannerCollapsed.value
-        _isBannerCollapsed.value = next
-        _stats.update { it.copy(bannerCollapseToggles = it.bannerCollapseToggles + 1) }
     }
 
     fun recordBannerLoaded() {
@@ -162,7 +152,6 @@ object AppAdManager {
         initialized.set(false)
         _sdkReady.value = false
         _useTestAds.value = true
-        _isBannerCollapsed.value = false
         _stats.value = AdSessionStats()
         appStartElapsedMs = startTimeMs
         lastFullscreenShownMs = 0L
