@@ -199,7 +199,7 @@ class AppUpdateTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_list").performScrollToIndex(5)
+        composeRule.onNodeWithTag("settings_list").performScrollToIndex(6)
         composeRule.onNodeWithTag("settings_auto_open_after_update_switch")
             .performScrollTo()
             .assertIsDisplayed()

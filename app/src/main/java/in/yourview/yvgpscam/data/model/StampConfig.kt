@@ -84,7 +84,14 @@ enum class StampPosition(val displayName: String, val shortLabel: String) {
 
 enum class CoordinateFormat(val displayName: String) {
     DECIMAL_DEGREES("Decimal (DD)"),
-    DMS("Deg Min Sec (DMS)")
+    DMS("Deg Min Sec (DMS)"),
+    UTM("UTM (WGS84)"),
+    MGRS("MGRS Grid")
+}
+
+enum class UnitSystem(val displayName: String, val shortLabel: String) {
+    METRIC("Metric (m, km/h, °C)", "MET"),
+    IMPERIAL("Imperial (ft, mph, °F)", "IMP")
 }
 
 enum class DateTimeFormat(val displayName: String) {
@@ -218,6 +225,11 @@ data class StampConfig(
     val recordVideoWithVoice: Boolean = true,
     val showDigitalLevel: Boolean = false,
     val timerDelaySeconds: Int = 0,
+    val unitSystem: UnitSystem = UnitSystem.METRIC,
+    val shutterSoundEnabled: Boolean = true,
+    val showHashtags: Boolean = false,
+    val hashtags: String = "",
+    val useTestAds: Boolean = true,
     // Manual Location Overrides
     val useManualLocation: Boolean = false,
     val selectedManualLocationId: String? = null,

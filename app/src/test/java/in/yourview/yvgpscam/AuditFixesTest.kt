@@ -247,7 +247,7 @@ class AuditFixesTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_list").performScrollToIndex(5)
+        composeRule.onNodeWithTag("settings_list").performScrollToIndex(6)
         composeRule.onNodeWithTag("settings_maps_status_row")
             .performScrollTo()
             .assertIsDisplayed()
@@ -336,7 +336,7 @@ class AuditFixesTest {
         assertEquals(AppThemeMode.DARK, vm.stampConfig.value.appThemeMode)
 
         // Open Help & User Guide dialog
-        composeRule.onNodeWithTag("settings_list").performScrollToIndex(5)
+        composeRule.onNodeWithTag("settings_list").performScrollToIndex(6)
         composeRule.onNodeWithTag("settings_help_faq_row").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("help_support_dialog").assertIsDisplayed()
@@ -933,6 +933,114 @@ class AuditFixesTest {
             val uri = androidx.core.content.FileProvider.getUriForFile(context, authority, file)
             assertTrue("Expected content:// URI for ${file.path}, got $uri", uri.scheme == "content")
         }
+    }
+
+    @Test
+    fun `UTM, MGRS, and UnitSystem formatters compute valid outputs`() {
+        val t = sampleTelemetry()
+
+        val utm = t.formatCoordinates(`in`.yourview.yvgpscam.data.model.CoordinateFormat.UTM)
+        assertTrue("Expected UTM zone 44Q for Hyderabad, got $utm", utm.startsWith("UTM 44Q ") && utm.contains("E") && utm.contains("N"))
+
+        val mgrs = t.formatCoordinates(`in`.yourview.yvgpscam.data.model.CoordinateFormat.MGRS)
+        assertTrue("Expected MGRS grid starting with 44Q for Hyderabad, got $mgrs", mgrs.startsWith("44Q "))
+
+        // Metric checks
+        assertEquals("512 m", t.formatAltitude(`in`.yourview.yvgpscam.data.model.UnitSystem.METRIC))
+        assertEquals("±3m", t.formatAccuracy(`in`.yourview.yvgpscam.data.model.UnitSystem.METRIC))
+        assertEquals("1009 hPa", t.formatPressure(`in`.yourview.yvgpscam.data.model.UnitSystem.METRIC))
+        assertEquals("12 km/h", t.formatSpeedValue(12f, `in`.yourview.yvgpscam.data.model.UnitSystem.METRIC))
+        assertEquals("28°C", t.formatTemperature(`in`.yourview.yvgpscam.data.model.UnitSystem.METRIC))
+
+        // Imperial checks
+        assertTrue(t.formatAltitude(`in`.yourview.yvgpscam.data.model.UnitSystem.IMPERIAL).endsWith(" ft"))
+        assertTrue(t.formatAccuracy(`in`.yourview.yvgpscam.data.model.UnitSystem.IMPERIAL).endsWith("ft"))
+        assertTrue(t.formatPressure(`in`.yourview.yvgpscam.data.model.UnitSystem.IMPERIAL).endsWith(" inHg"))
+        assertTrue(t.formatSpeedValue(12f, `in`.yourview.yvgpscam.data.model.UnitSystem.IMPERIAL)!!.endsWith(" mph"))
+        assertEquals("82°F", t.formatTemperature(`in`.yourview.yvgpscam.data.model.UnitSystem.IMPERIAL))
+    }
+
+    @Test
+    fun `GeoReportExporter builds valid escaped KML and CSV exports`() {
+        val sample = `in`.yourview.yvgpscam.data.model.CapturedPhotoEntity(
+            id = 42L,
+            mediaUri = "content://media/external/images/media/42",
+            displayName = "Site_A_\"1\".jpg",
+            mediaType = "PHOTO",
+            capturedAtMillis = 1_700_000_000_000L,
+            latitude = 17.385044,
+            longitude = 78.486671,
+            altitudeMeters = 512.0,
+            accuracyMeters = 3.2f,
+            compassAzimuth = 135f,
+            compassCardinal = "SE",
+            addressLine = "Plot 12, Jubilee Hills",
+            cityState = "Hyderabad",
+            country = "India",
+            templateName = "Advance",
+            customNote = "Pump & Valve <OK>",
+            width = 1920,
+            height = 1080
+        )
+
+        val kml = `in`.yourview.yvgpscam.util.GeoReportExporter.buildKmlString("Field & Site <Log>", listOf(sample))
+        assertTrue(kml.contains("<kml xmlns=\"http://www.opengis.net/kml/2.2\">"))
+        assertTrue(kml.contains("Field &amp; Site &lt;Log&gt;"))
+        assertTrue(kml.contains("Pump &amp; Valve &lt;OK&gt;"))
+        assertTrue(kml.contains("78.4866710,17.3850440,512.00"))
+        assertTrue(kml.contains("UTM 44Q"))
+        assertTrue(kml.contains("MGRS: 44Q"))
+
+        val csv = `in`.yourview.yvgpscam.util.GeoReportExporter.buildCsvString(listOf(sample))
+        val lines = csv.trim().lines()
+        assertEquals(2, lines.size)
+        assertTrue(lines[0].contains("PlusCode,UTM,MGRS"))
+        assertTrue(lines[1].contains("\"Plot 12, Jubilee Hills\""))
+        assertTrue(lines[1].contains("\"Site_A_\"\"1\"\".jpg\""))
+    }
+
+    @Test
+    fun `AppAdManager supports official test IDs, impression counters, and collapsible arrow toggle`() {
+        val manager = `in`.yourview.yvgpscam.ads.AppAdManager
+        manager.resetStateForTests()
+
+        // Default is Google test IDs so real devices & emulators fill reliably pre-launch
+        assertTrue(manager.useTestAds.value)
+        assertEquals("ca-app-pub-3940256099942544/6300978111", manager.activeBannerAdUnitId())
+        assertEquals("ca-app-pub-3940256099942544/1033173712", manager.activeInterstitialAdUnitId())
+
+        // Switching to production preserves exact live unit IDs
+        manager.setUseTestAds(false)
+        assertEquals("ca-app-pub-3553150965996503/6417610129", manager.activeBannerAdUnitId())
+        assertEquals("ca-app-pub-3553150965996503/4912956760", manager.activeInterstitialAdUnitId())
+
+        // Real SDK-callback counters
+        manager.recordBannerLoaded()
+        manager.recordBannerImpression()
+        manager.recordBannerImpression()
+        assertEquals(1, manager.stats.value.bannerLoads)
+        assertEquals(2, manager.stats.value.bannerImpressions)
+        assertEquals(2, manager.stats.value.totalImpressions)
+
+        // Banner arrow toggle works and keeps track of toggle count
+        assertFalse(manager.isBannerCollapsed.value)
+        manager.toggleBannerCollapsed()
+        assertTrue(manager.isBannerCollapsed.value)
+        assertEquals(1, manager.stats.value.bannerCollapseToggles)
+
+        // Compose rendering of collapsed vs expanded AdBannerSlot
+        composeRule.setContent {
+            YvGpsCamTheme {
+                `in`.yourview.yvgpscam.ui.components.AdBannerSlot(placementId = "unit_test")
+            }
+        }
+        composeRule.onNodeWithTag("ad_banner_collapsed_bar_unit_test").assertIsDisplayed()
+        composeRule.onNodeWithTag("ad_banner_toggle_arrow_unit_test").assertIsDisplayed()
+        composeRule.onNodeWithTag("ad_banner_toggle_arrow_unit_test").performClick()
+        assertFalse(manager.isBannerCollapsed.value)
+        composeRule.onNodeWithTag("ad_banner_slot_unit_test").assertIsDisplayed()
+
+        manager.resetStateForTests()
     }
 
     private fun sampleTelemetry() = GpsTelemetry(

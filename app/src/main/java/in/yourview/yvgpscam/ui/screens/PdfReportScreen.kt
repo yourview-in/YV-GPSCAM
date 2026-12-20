@@ -27,8 +27,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,7 +72,9 @@ import `in`.yourview.yvgpscam.ui.theme.ShutterGold
 import `in`.yourview.yvgpscam.ui.theme.TelemetryEmerald
 import `in`.yourview.yvgpscam.ui.viewmodel.CameraViewModel
 import `in`.yourview.yvgpscam.ui.viewmodel.GalleryViewModel
+import `in`.yourview.yvgpscam.util.GeneratedGeoExport
 import `in`.yourview.yvgpscam.util.GeneratedPdfReport
+import `in`.yourview.yvgpscam.util.GeoReportExporter
 import `in`.yourview.yvgpscam.util.PdfReportGenerator
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -97,6 +101,7 @@ fun PdfReportScreen(
         mutableStateOf(initialSelectedPhotoIds)
     }
     var isGenerating by remember { mutableStateOf(false) }
+    var isExportingGeo by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var generatedReport by remember { mutableStateOf<GeneratedPdfReport?>(null) }
 
@@ -133,6 +138,29 @@ fun PdfReportScreen(
             context.startActivity(Intent.createChooser(intent, if (emailMode) "Email PDF Report" else "Share PDF Report"))
         }.onFailure {
             Toast.makeText(context, "Unable to share PDF report", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun shareGeoExport(export: GeneratedGeoExport) {
+        runCatching {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                export.file
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = export.mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "YVGPSCAM ${export.formatLabel} Export")
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    "Attached YVGPSCAM ${export.formatLabel} field export (${export.photoCount} records)."
+                )
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share ${export.formatLabel} Export"))
+        }.onFailure {
+            Toast.makeText(context, "Unable to share ${export.formatLabel} file", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -452,7 +480,64 @@ fun PdfReportScreen(
             }
         }
 
-        // Sticky Bottom Generate Button
+        // Sticky Bottom GIS Export & PDF Generate Controls
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                enabled = selectedPhotos.isNotEmpty() && !isExportingGeo && !isGenerating,
+                onClick = {
+                    isExportingGeo = true
+                    errorMessage = null
+                    scope.launch {
+                        val res = GeoReportExporter.exportKml(
+                            context = context,
+                            title = reportTitle,
+                            photos = selectedPhotos
+                        )
+                        isExportingGeo = false
+                        res.onSuccess { shareGeoExport(it) }
+                            .onFailure { errorMessage = it.message ?: "Failed to export KML." }
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("export_kml_button")
+            ) {
+                Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Export KML", maxLines = 1)
+            }
+            OutlinedButton(
+                enabled = selectedPhotos.isNotEmpty() && !isExportingGeo && !isGenerating,
+                onClick = {
+                    isExportingGeo = true
+                    errorMessage = null
+                    scope.launch {
+                        val res = GeoReportExporter.exportCsv(
+                            context = context,
+                            photos = selectedPhotos
+                        )
+                        isExportingGeo = false
+                        res.onSuccess { shareGeoExport(it) }
+                            .onFailure { errorMessage = it.message ?: "Failed to export CSV." }
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("export_csv_button")
+            ) {
+                Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Export CSV", maxLines = 1)
+            }
+        }
+
         Button(
             enabled = selectedPhotos.isNotEmpty() && !isGenerating,
             onClick = {

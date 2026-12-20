@@ -26,6 +26,7 @@ import `in`.yourview.yvgpscam.data.model.StampOrientationMode
 import `in`.yourview.yvgpscam.data.model.StampPosition
 import `in`.yourview.yvgpscam.data.model.StampSize
 import `in`.yourview.yvgpscam.data.model.StampTemplate
+import `in`.yourview.yvgpscam.data.model.UnitSystem
 import `in`.yourview.yvgpscam.data.model.VideoQualityLevel
 import `in`.yourview.yvgpscam.data.model.VolumeButtonAction
 import kotlinx.coroutines.flow.Flow
@@ -111,6 +112,11 @@ class StampPreferencesRepository(private val context: Context) {
         val RECORD_VIDEO_VOICE = booleanPreferencesKey("record_video_voice")
         val SHOW_DIGITAL_LEVEL = booleanPreferencesKey("show_digital_level")
         val TIMER_DELAY_SECONDS = intPreferencesKey("timer_delay_seconds")
+        val UNIT_SYSTEM = stringPreferencesKey("unit_system")
+        val SHUTTER_SOUND_ENABLED = booleanPreferencesKey("shutter_sound_enabled")
+        val SHOW_HASHTAGS = booleanPreferencesKey("show_hashtags")
+        val HASHTAGS = stringPreferencesKey("hashtags")
+        val USE_TEST_ADS = booleanPreferencesKey("use_test_ads")
 
         // Manual Location Override
         val USE_MANUAL_LOCATION = booleanPreferencesKey("use_manual_location")
@@ -202,6 +208,12 @@ class StampPreferencesRepository(private val context: Context) {
         recordVideoWithVoice = prefs[Keys.RECORD_VIDEO_VOICE] ?: true,
         showDigitalLevel = prefs[Keys.SHOW_DIGITAL_LEVEL] ?: false,
         timerDelaySeconds = prefs[Keys.TIMER_DELAY_SECONDS] ?: 0,
+        unitSystem = prefs[Keys.UNIT_SYSTEM]?.let { runCatching { UnitSystem.valueOf(it) }.getOrNull() }
+            ?: UnitSystem.METRIC,
+        shutterSoundEnabled = prefs[Keys.SHUTTER_SOUND_ENABLED] ?: true,
+        showHashtags = prefs[Keys.SHOW_HASHTAGS] ?: false,
+        hashtags = prefs[Keys.HASHTAGS] ?: "",
+        useTestAds = prefs[Keys.USE_TEST_ADS] ?: true,
         useManualLocation = prefs[Keys.USE_MANUAL_LOCATION] ?: false,
         selectedManualLocationId = prefs[Keys.SELECTED_MANUAL_LOC_ID]?.takeIf { it.isNotBlank() },
         manualLocationsJson = prefs[Keys.MANUAL_LOCATIONS_JSON] ?: "[]"
@@ -283,6 +295,11 @@ class StampPreferencesRepository(private val context: Context) {
             prefs[Keys.RECORD_VIDEO_VOICE] = updated.recordVideoWithVoice
             prefs[Keys.SHOW_DIGITAL_LEVEL] = updated.showDigitalLevel
             prefs[Keys.TIMER_DELAY_SECONDS] = updated.timerDelaySeconds
+            prefs[Keys.UNIT_SYSTEM] = updated.unitSystem.name
+            prefs[Keys.SHUTTER_SOUND_ENABLED] = updated.shutterSoundEnabled
+            prefs[Keys.SHOW_HASHTAGS] = updated.showHashtags
+            prefs[Keys.HASHTAGS] = updated.hashtags
+            prefs[Keys.USE_TEST_ADS] = updated.useTestAds
             prefs[Keys.USE_MANUAL_LOCATION] = updated.useManualLocation
             prefs[Keys.SELECTED_MANUAL_LOC_ID] = updated.selectedManualLocationId.orEmpty()
             prefs[Keys.MANUAL_LOCATIONS_JSON] = updated.manualLocationsJson

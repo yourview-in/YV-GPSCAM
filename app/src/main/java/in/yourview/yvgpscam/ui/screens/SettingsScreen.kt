@@ -33,10 +33,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AdsClick
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
@@ -47,13 +49,17 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Visibility
 import androidx.core.content.ContextCompat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -62,6 +68,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -101,10 +108,13 @@ import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.ui.graphics.luminance
 import `in`.yourview.yvgpscam.BuildConfig
 import `in`.yourview.yvgpscam.R
+import `in`.yourview.yvgpscam.ads.AppAdManager
 import `in`.yourview.yvgpscam.data.model.AppThemeMode
+import `in`.yourview.yvgpscam.data.model.CoordinateFormat
 import `in`.yourview.yvgpscam.data.model.PhotoQualityLevel
 import `in`.yourview.yvgpscam.data.model.ScreenTapAction
 import `in`.yourview.yvgpscam.data.model.StampOrientationMode
+import `in`.yourview.yvgpscam.data.model.UnitSystem
 import `in`.yourview.yvgpscam.data.model.VideoQualityLevel
 import `in`.yourview.yvgpscam.data.model.VolumeButtonAction
 import `in`.yourview.yvgpscam.map.GoogleMapsConfig
@@ -114,6 +124,8 @@ import `in`.yourview.yvgpscam.ui.components.HelpAndSupportDialog
 import `in`.yourview.yvgpscam.ui.components.ModernGlassCircleButton
 import `in`.yourview.yvgpscam.ui.components.PrivacyPolicyDialog
 import `in`.yourview.yvgpscam.ui.components.TermsOfServiceDialog
+import `in`.yourview.yvgpscam.ui.components.findActivity
+import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
 import `in`.yourview.yvgpscam.ui.theme.ShutterGold
 import `in`.yourview.yvgpscam.ui.theme.TelemetryEmerald
 import `in`.yourview.yvgpscam.ui.viewmodel.CameraViewModel
@@ -130,6 +142,9 @@ private enum class SettingsChoiceDialog {
     VOLUME_BUTTON,
     SCREEN_TAP,
     STAMP_ORIENTATION,
+    COORDINATE_FORMAT,
+    UNIT_SYSTEM,
+    HASHTAGS,
     EMAIL_ADDRESS,
     UPDATE_FEED_URL,
     HELP_FAQ,
@@ -159,6 +174,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     val installedBuild = remember(context) { AppUpdateCoordinator.resolveInstalledBuildInfo(context) }
     val config by viewModel.stampConfig.collectAsStateWithLifecycle()
+    val adStats by AppAdManager.stats.collectAsStateWithLifecycle()
+    val isBannerCollapsed by AppAdManager.isBannerCollapsed.collectAsStateWithLifecycle()
     var activeDialog by remember { mutableStateOf(SettingsChoiceDialog.NONE) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -302,6 +319,17 @@ fun SettingsScreen(
                         },
                         testTag = "settings_qr_detection_switch"
                     )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsSwitchRow(
+                        icon = Icons.AutoMirrored.Filled.VolumeUp,
+                        title = "Shutter Sound",
+                        subtitle = "Play camera click sound on photo capture",
+                        checked = config.shutterSoundEnabled,
+                        onCheckedChange = { enabled ->
+                            viewModel.updateStampConfig { it.copy(shutterSoundEnabled = enabled) }
+                        },
+                        testTag = "settings_shutter_sound_switch"
+                    )
                 }
             }
 
@@ -315,6 +343,41 @@ fun SettingsScreen(
                         subtitle = config.stampOrientation.displayName,
                         onClick = { activeDialog = SettingsChoiceDialog.STAMP_ORIENTATION },
                         testTag = "settings_stamp_orientation_row"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavigationRow(
+                        icon = Icons.Default.GridOn,
+                        title = "Coordinate Format",
+                        subtitle = config.coordinateFormat.displayName,
+                        onClick = { activeDialog = SettingsChoiceDialog.COORDINATE_FORMAT },
+                        testTag = "settings_coordinate_format_row"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavigationRow(
+                        icon = Icons.Default.Straighten,
+                        title = "Measurement Units",
+                        subtitle = config.unitSystem.displayName,
+                        onClick = { activeDialog = SettingsChoiceDialog.UNIT_SYSTEM },
+                        testTag = "settings_unit_system_row"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsSwitchRow(
+                        icon = Icons.Default.Tag,
+                        title = "Stamp Hashtags",
+                        subtitle = if (config.hashtags.isNotBlank()) config.hashtags else "Add custom tags onto stamped media",
+                        checked = config.showHashtags,
+                        onCheckedChange = { enabled ->
+                            viewModel.updateStampConfig { it.copy(showHashtags = enabled) }
+                        },
+                        testTag = "settings_hashtags_switch"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavigationRow(
+                        icon = Icons.Default.Tag,
+                        title = "Edit Hashtags",
+                        subtitle = config.hashtags.ifBlank { "Tap to set hashtags (e.g. #FieldSurvey #SiteA)" },
+                        onClick = { activeDialog = SettingsChoiceDialog.HASHTAGS },
+                        testTag = "settings_hashtags_edit_row"
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     // Locked YVGPSCAM Brand Logo row (non-removable)
@@ -467,6 +530,148 @@ fun SettingsScreen(
                         },
                         testTag = "settings_reports_mode_switch"
                     )
+                }
+            }
+
+            // ADS & DIAGNOSTICS
+            item {
+                val activeBannerId = AppAdManager.activeBannerAdUnitId(config.useTestAds)
+                val activeInterstitialId = AppAdManager.activeInterstitialAdUnitId(config.useTestAds)
+                SettingsSectionHeader("ADS & DIAGNOSTICS")
+                SettingsCardContainer {
+                    SettingsSwitchRow(
+                        icon = Icons.Default.AdsClick,
+                        title = "Google Test Ads Mode",
+                        subtitle = if (config.useTestAds) {
+                            "Using official Google test IDs for reliable preview & testing"
+                        } else {
+                            "Using live production AdMob IDs"
+                        },
+                        checked = config.useTestAds,
+                        onCheckedChange = { enabled ->
+                            viewModel.updateStampConfig { it.copy(useTestAds = enabled) }
+                            AppAdManager.setUseTestAds(enabled, context)
+                        },
+                        testTag = "settings_test_ads_switch"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Banner ID: ${activeBannerId.substringAfterLast('/')}\nInterstitial ID: ${activeInterstitialId.substringAfterLast('/')}",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 16.sp
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = "${adStats.bannerImpressions}",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TelemetryEmerald,
+                                        fontSize = 15.sp
+                                    )
+                                    Text("Banner Impr", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = "${adStats.interstitialImpressions}",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ShutterGold,
+                                        fontSize = 15.sp
+                                    )
+                                    Text("Interstitial", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = "${adStats.totalImpressions}",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontSize = 15.sp
+                                    )
+                                    Text("Total Impr", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        Text(
+                            text = "Loads: ${adStats.bannerLoads} banner, ${adStats.interstitialLoads} interstitial • Banners dock below controls on every screen and can be temporarily minimized with the arrow button. While minimized, AdMob pauses new impressions until expanded.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { AppAdManager.toggleBannerCollapsed() },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("settings_toggle_banner_visibility_button")
+                            ) {
+                                Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isBannerCollapsed) "Show Banner" else "Hide Banner", maxLines = 1)
+                            }
+                            Button(
+                                onClick = {
+                                    AppAdManager.showInterstitialNowForPreview(context.findActivity()) { message ->
+                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ShutterGold,
+                                    contentColor = Color(0xFF141619)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("settings_show_interstitial_button")
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Test Interstitial", fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 12.sp)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -704,6 +909,78 @@ fun SettingsScreen(
                     activeDialog = SettingsChoiceDialog.NONE
                 },
                 onDismiss = { activeDialog = SettingsChoiceDialog.NONE }
+            )
+        }
+
+        SettingsChoiceDialog.COORDINATE_FORMAT -> {
+            SingleChoiceSettingsDialog(
+                title = "Coordinate Format",
+                options = CoordinateFormat.entries,
+                selected = config.coordinateFormat,
+                labelMapper = { it.displayName },
+                onSelect = { fmt ->
+                    viewModel.updateStampConfig { it.copy(coordinateFormat = fmt) }
+                    activeDialog = SettingsChoiceDialog.NONE
+                },
+                onDismiss = { activeDialog = SettingsChoiceDialog.NONE }
+            )
+        }
+
+        SettingsChoiceDialog.UNIT_SYSTEM -> {
+            SingleChoiceSettingsDialog(
+                title = "Measurement Units",
+                options = UnitSystem.entries,
+                selected = config.unitSystem,
+                labelMapper = { it.displayName },
+                onSelect = { units ->
+                    viewModel.updateStampConfig { it.copy(unitSystem = units) }
+                    activeDialog = SettingsChoiceDialog.NONE
+                },
+                onDismiss = { activeDialog = SettingsChoiceDialog.NONE }
+            )
+        }
+
+        SettingsChoiceDialog.HASHTAGS -> {
+            var tagsDraft by remember(config.hashtags) { mutableStateOf(config.hashtags) }
+            AlertDialog(
+                onDismissRequest = { activeDialog = SettingsChoiceDialog.NONE },
+                title = { Text("Stamp Hashtags") },
+                text = {
+                    OutlinedTextField(
+                        value = tagsDraft,
+                        onValueChange = { tagsDraft = it.take(120) },
+                        label = { Text("Hashtags") },
+                        placeholder = { Text("#FieldSurvey #YVGPSCAM") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_hashtags_input")
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.updateStampConfig {
+                                it.copy(
+                                    hashtags = tagsDraft.trim(),
+                                    showHashtags = tagsDraft.isNotBlank() || it.showHashtags
+                                )
+                            }
+                            activeDialog = SettingsChoiceDialog.NONE
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ShutterGold,
+                            contentColor = Color(0xFF141619)
+                        )
+                    ) {
+                        Text(stringResource(R.string.action_save), fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { activeDialog = SettingsChoiceDialog.NONE }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                }
             )
         }
 

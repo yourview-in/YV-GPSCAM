@@ -263,6 +263,9 @@ private fun YvGpsCamApp(
         AppThemeMode.LIGHT -> false
         AppThemeMode.SYSTEM -> systemDark
     }
+    LaunchedEffect(stampConfig.useTestAds) {
+        AppAdManager.setUseTestAds(stampConfig.useTestAds, appContext)
+    }
     LaunchedEffect(resolvedDarkTheme) {
         onThemeModeResolved(resolvedDarkTheme)
     }

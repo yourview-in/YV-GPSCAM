@@ -420,6 +420,18 @@ private fun AdvanceOrClassicStampCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+
+                        if (config.showHashtags && config.hashtags.isNotBlank()) {
+                            Text(
+                                text = config.hashtags.trim(),
+                                color = config.accentColor.color.copy(alpha = textOverlayAlpha),
+                                fontFamily = primaryFont,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = (8.2f * scale).sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
                     // Mandatory Brand Watermark Column
@@ -1320,7 +1332,6 @@ internal fun BrandWatermarkColumn(
                 )
             }
         } else if (config.showWeather && telemetry.weatherTempCelsius?.isFinite() == true) {
-            val safeTemp = telemetry.weatherTempCelsius
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -1332,7 +1343,7 @@ internal fun BrandWatermarkColumn(
                     modifier = Modifier.size((11f * scale).dp)
                 )
                 Text(
-                    text = "${safeTemp.roundToInt()}°C",
+                    text = telemetry.formatTemperature(config.unitSystem),
                     color = titleColor,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.SemiBold,
@@ -1353,7 +1364,7 @@ internal fun BrandWatermarkColumn(
                 )
                 Text(
                     text = telemetry.accuracyMeters?.takeIf { it.isFinite() }?.let {
-                        "±${it.roundToInt()}m"
+                        telemetry.formatAccuracy(config.unitSystem)
                     } ?: if (telemetry.hasFix) {
                         "LOCK"
                     } else {
@@ -1377,7 +1388,7 @@ internal fun buildTelemetryMetricItems(
     val safeAzimuth = telemetry.compassAzimuth.takeIf { it.isFinite() } ?: 0f
     if (config.showCompassAndSpeed) {
         val windOrSpeed = (telemetry.weatherWindKmh ?: telemetry.speedKmh)?.takeIf { it.isFinite() }
-        val speedStr = windOrSpeed?.let { String.format(Locale.US, "%.0f km/h", it) }
+        val speedStr = telemetry.formatSpeedValue(windOrSpeed, config.unitSystem)
             ?: "${safeAzimuth.roundToInt()}° ${telemetry.compassCardinal}"
         add(Triple(Icons.Default.Air, SignalCyan, speedStr))
         if (windOrSpeed != null) {
@@ -1394,20 +1405,17 @@ internal fun buildTelemetryMetricItems(
         add(Triple(Icons.Default.WaterDrop, Color(0xFF60A5FA), "${telemetry.weatherHumidityPercent}%"))
     }
     if (config.showAltitude) {
-        val altStr = telemetry.altitudeMeters?.let { String.format(Locale.US, "%.0f m", it) } ?: "-- m"
-        add(Triple(Icons.Default.Landscape, ShutterGold, altStr))
+        add(Triple(Icons.Default.Landscape, ShutterGold, telemetry.formatAltitude(config.unitSystem)))
     }
     if (config.showMagneticField) {
         val magStr = telemetry.magneticFieldMicroTesla?.let { String.format(Locale.US, "%.0f µT", it) } ?: "-- µT"
         add(Triple(Icons.Default.Sensors, AlertCoral, magStr))
     }
     if (config.showPressure) {
-        val pressStr = telemetry.pressureHpa?.let { String.format(Locale.US, "%.0f hPa", it) } ?: "-- hPa"
-        add(Triple(Icons.Default.Compress, Color(0xFFA78BFA), pressStr))
+        add(Triple(Icons.Default.Compress, Color(0xFFA78BFA), telemetry.formatPressure(config.unitSystem)))
     }
     if (config.showAccuracy) {
-        val accStr = telemetry.accuracyMeters?.let { String.format(Locale.US, "±%.0fm", it) } ?: "-- m"
-        add(Triple(Icons.Default.GpsFixed, TelemetryEmerald, accStr))
+        add(Triple(Icons.Default.GpsFixed, TelemetryEmerald, telemetry.formatAccuracy(config.unitSystem)))
     }
 }
 

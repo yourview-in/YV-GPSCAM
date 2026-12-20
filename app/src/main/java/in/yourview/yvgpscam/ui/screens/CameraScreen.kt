@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.media.MediaActionSound
 import android.net.Uri
 import android.provider.Settings
 import android.view.MotionEvent
@@ -645,6 +646,9 @@ fun CameraScreen(
 
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     val qrAnalysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    val shutterSound = remember {
+        runCatching { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }.getOrNull()
+    }
     var lastQrScanMs by remember { mutableLongStateOf(0L) }
 
     val imageAnalysis = remember {
@@ -657,6 +661,7 @@ fun CameraScreen(
         onDispose {
             autoCaptureJob?.cancel()
             activeRecording?.stop()
+            runCatching { shutterSound?.release() }
             cameraExecutor.shutdown()
             qrAnalysisExecutor.shutdown()
         }
@@ -753,6 +758,9 @@ fun CameraScreen(
     fun fireSingleImageCapture(shareNow: Boolean, front: Boolean) {
         shutterFlash = true
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (stampConfig.shutterSoundEnabled) {
+            runCatching { shutterSound?.play(MediaActionSound.SHUTTER_CLICK) }
+        }
         imageCapture.takePicture(
             cameraExecutor,
             object : ImageCapture.OnImageCapturedCallback() {

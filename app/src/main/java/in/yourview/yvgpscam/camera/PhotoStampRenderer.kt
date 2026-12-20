@@ -294,8 +294,8 @@ class PhotoStampRenderer(private val context: Context) {
                 )
             )
         } else if (config.layoutTemplate == StampLayoutTemplate.WEATHER_STATION) {
-            val tempStr = telemetry.weatherTempCelsius?.takeIf { it.isFinite() }?.let { "${it.roundToInt()}°C" } ?: "--°C"
-            val altStr = telemetry.altitudeMeters?.takeIf { it.isFinite() }?.let { "${it.roundToInt()}m ASL" } ?: "--m"
+            val tempStr = telemetry.formatTemperature(config.unitSystem)
+            val altStr = "${telemetry.formatAltitude(config.unitSystem)} ASL"
             textLines.add(
                 StampTextLine(
                     text = "CLIMATE $tempStr  •  $altStr",
@@ -408,11 +408,22 @@ class PhotoStampRenderer(private val context: Context) {
             )
         }
 
+        if (config.showHashtags && config.hashtags.isNotBlank()) {
+            textLines.add(
+                StampTextLine(
+                    text = config.hashtags.trim(),
+                    size = bodyFontSize * 0.92f,
+                    color = accentInt,
+                    typeface = typefaceBold
+                )
+            )
+        }
+
         val metricsList = mutableListOf<Pair<String, Int>>()
         val safeAzimuthMetric = telemetry.compassAzimuth.takeIf { it.isFinite() } ?: 0f
         if (config.showCompassAndSpeed) {
             val windOrSpeed = (telemetry.weatherWindKmh ?: telemetry.speedKmh)?.takeIf { it.isFinite() }
-            val speedStr = windOrSpeed?.let { String.format(Locale.US, "%.0f km/h", it) }
+            val speedStr = telemetry.formatSpeedValue(windOrSpeed, config.unitSystem)
                 ?: "${safeAzimuthMetric.roundToInt()}° ${telemetry.compassCardinal}"
             metricsList.add(speedStr to Color.rgb(56, 189, 248))
             if (windOrSpeed != null) {
@@ -423,20 +434,17 @@ class PhotoStampRenderer(private val context: Context) {
             metricsList.add("${telemetry.weatherHumidityPercent}%" to Color.rgb(96, 165, 250))
         }
         if (config.showAltitude) {
-            val altStr = telemetry.altitudeMeters?.let { String.format(Locale.US, "%.0f m", it) } ?: "-- m"
-            metricsList.add(altStr to Color.rgb(245, 197, 24))
+            metricsList.add(telemetry.formatAltitude(config.unitSystem) to Color.rgb(245, 197, 24))
         }
         if (config.showMagneticField) {
             val magStr = telemetry.magneticFieldMicroTesla?.let { String.format(Locale.US, "%.0f µT", it) } ?: "-- µT"
             metricsList.add(magStr to Color.rgb(255, 90, 95))
         }
         if (config.showPressure) {
-            val pressStr = telemetry.pressureHpa?.let { String.format(Locale.US, "%.0f hPa", it) } ?: "-- hPa"
-            metricsList.add(pressStr to Color.rgb(167, 139, 250))
+            metricsList.add(telemetry.formatPressure(config.unitSystem) to Color.rgb(167, 139, 250))
         }
         if (config.showAccuracy) {
-            val accStr = telemetry.accuracyMeters?.let { String.format(Locale.US, "±%.0fm", it) } ?: "-- m"
-            metricsList.add(accStr to Color.rgb(16, 224, 154))
+            metricsList.add(telemetry.formatAccuracy(config.unitSystem) to Color.rgb(16, 224, 154))
         }
 
         val cardWidth = when (config.template) {
