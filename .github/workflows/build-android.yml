@@ -124,8 +124,9 @@ jobs:
         env:
           REPO: ${{ github.repository }}
         run: |
-          BUILD_NUM=${{ github.run_number }}
+          BUILD_NUM=$((1000 + ${{ github.run_number }}))
           VERSION_NAME="1.1.${BUILD_NUM}"
+          echo "BUILD_NUM=${BUILD_NUM}" >> "$GITHUB_ENV"
           echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
           FEED_URL="https://github.com/${REPO}/releases/latest/download/update-manifest.json"
           gradle clean assembleDebug assembleRelease bundleRelease --no-build-cache --no-configuration-cache \
@@ -138,8 +139,8 @@ jobs:
         env:
           REPO: ${{ github.repository }}
         run: |
-          BUILD_NUM=${{ github.run_number }}
-          VER_NAME="1.1.${BUILD_NUM}"
+          BUILD_NUM="${BUILD_NUM}"
+          VER_NAME="${VERSION_NAME}"
           DEBUG_APK_NAME="YVGPSCAM-v${VER_NAME}.apk"
           RELEASE_APK_NAME="YVGPSCAM-v${VER_NAME}-release.apk"
           RELEASE_AAB_NAME="YVGPSCAM-v${VER_NAME}-play-release.aab"
