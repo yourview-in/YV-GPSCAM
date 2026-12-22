@@ -41,9 +41,19 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import coil.Coil
+import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -150,6 +160,27 @@ class MainActivity : ComponentActivity() {
         }
         runCatching { enableEdgeToEdge() }
         applyAppImmersiveFullScreen(window, immersive = true, isDarkTheme = currentIsDarkTheme)
+        runCatching {
+            val appCtx = applicationContext
+            Coil.setImageLoader(
+                ImageLoader.Builder(appCtx)
+                    .memoryCache {
+                        MemoryCache.Builder(appCtx)
+                            .maxSizePercent(0.20)
+                            .build()
+                    }
+                    .diskCache {
+                        DiskCache.Builder()
+                            .directory(java.io.File(appCtx.cacheDir, "coil_image_cache"))
+                            .maxSizeBytes(64L * 1024L * 1024L)
+                            .build()
+                    }
+                    .allowRgb565(true)
+                    .crossfade(false)
+                    .respectCacheHeaders(false)
+                    .build()
+            )
+        }
         val container = YvGpsCamContainer(applicationContext)
         val openedFromUpdateNotification =
             intent?.getBooleanExtra(`in`.yourview.yvgpscam.util.AppUpdateCoordinator.EXTRA_OPEN_UPDATE_POPUP, false) == true
@@ -211,10 +242,12 @@ private fun YvGpsCamApp(
     val isMainCameraPage = currentDestination == null || currentDestination.hasRoute<CameraRoute>()
 
     LaunchedEffect(container) {
-        AppAdManager.initialize(appContext)
-        runCatching { container.autoSyncCoordinator.start() }
-        container.appUpdateCoordinator.schedulePeriodicUpdateChecks()
-        container.appUpdateCoordinator.checkAndRecordInstalledVersionChange(openedAfterPackageReplace)
+        withContext(Dispatchers.IO) {
+            AppAdManager.initialize(appContext)
+            runCatching { container.autoSyncCoordinator.start() }
+            container.appUpdateCoordinator.schedulePeriodicUpdateChecks()
+            container.appUpdateCoordinator.checkAndRecordInstalledVersionChange(openedAfterPackageReplace)
+        }
     }
 
     LaunchedEffect(isMainCameraPage, hostActivity) {
@@ -501,6 +534,30 @@ private fun YvGpsCamApp(
                     NavHost(
                         navController = navController,
                         startDestination = CameraRoute,
+                        enterTransition = {
+                            fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                                slideInHorizontally(
+                                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                    initialOffsetX = { (it * 0.06f).toInt() }
+                                )
+                        },
+                        exitTransition = {
+                            fadeOut(animationSpec = tween(160, easing = FastOutSlowInEasing))
+                        },
+                        popEnterTransition = {
+                            fadeIn(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
+                                slideInHorizontally(
+                                    animationSpec = tween(200, easing = FastOutSlowInEasing),
+                                    initialOffsetX = { -(it * 0.05f).toInt() }
+                                )
+                        },
+                        popExitTransition = {
+                            fadeOut(animationSpec = tween(160, easing = FastOutSlowInEasing)) +
+                                slideOutHorizontally(
+                                    animationSpec = tween(180, easing = FastOutSlowInEasing),
+                                    targetOffsetX = { (it * 0.06f).toInt() }
+                                )
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .then(if (useNavRail && !isFullHeightSubScreen) Modifier.navigationBarsPadding() else Modifier)

@@ -39,8 +39,7 @@ class OfflineMapsViewModel(
 
     fun refreshStorageStats() {
         viewModelScope.launch {
-            val bytes = offlineMapRepository.getTotalDiskCacheBytes()
-            val tiles = offlineMapRepository.getTotalCachedTileCount()
+            val (bytes, tiles) = offlineMapRepository.getDiskCacheStats()
             _uiState.update { it.copy(diskCacheBytes = bytes, diskTileCount = tiles) }
         }
     }

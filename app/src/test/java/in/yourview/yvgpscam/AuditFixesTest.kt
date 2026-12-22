@@ -1034,6 +1034,51 @@ class AuditFixesTest {
         manager.resetStateForTests()
     }
 
+    @Test
+    fun `smart low-size defaults and adaptive JPEG compression work cleanly`() {
+        val defaults = StampConfig()
+        assertEquals(StampLayoutTemplate.ADVANCE, defaults.layoutTemplate)
+        assertEquals(`in`.yourview.yvgpscam.data.model.StampSize.MEDIUM, defaults.stampSize)
+        assertEquals(`in`.yourview.yvgpscam.data.model.OutputFileSizePreset.SMART_HQ_LOW_SIZE, defaults.outputFileSizePreset)
+        assertEquals(500, defaults.customMaxFileSizeKb)
+
+        val bmp = android.graphics.Bitmap.createBitmap(1600, 1200, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = android.graphics.Canvas(bmp)
+            val paint = android.graphics.Paint()
+            for (i in 0 until 24) {
+                paint.color = android.graphics.Color.rgb((i * 19) % 255, (i * 43) % 255, (i * 71) % 255)
+                canvas.drawRect(i * 60f, 0f, (i + 1) * 60f, 1200f, paint)
+            }
+
+            val smartBytes = `in`.yourview.yvgpscam.camera.MediaStoreSaver.compressBitmapForTargetSize(bmp, defaults)
+            assertTrue("Smart HQ compressed bytes should be non-empty", smartBytes.isNotEmpty())
+            assertTrue(
+                "Smart HQ output should stay compact (was ${smartBytes.size / 1024} KB)",
+                smartBytes.size <= 575 * 1024
+            )
+
+            val customCfg = defaults.copy(
+                outputFileSizePreset = `in`.yourview.yvgpscam.data.model.OutputFileSizePreset.CUSTOM,
+                customMaxFileSizeKb = 200
+            )
+            val customBytes = `in`.yourview.yvgpscam.camera.MediaStoreSaver.compressBitmapForTargetSize(bmp, customCfg)
+            assertTrue("Custom compressed bytes should be non-empty", customBytes.isNotEmpty())
+            assertTrue(
+                "Custom output should honor target cap (was ${customBytes.size / 1024} KB)",
+                customBytes.size <= 260 * 1024
+            )
+
+            val fullCfg = defaults.copy(
+                outputFileSizePreset = `in`.yourview.yvgpscam.data.model.OutputFileSizePreset.MAXIMUM_DETAIL
+            )
+            val fullBytes = `in`.yourview.yvgpscam.camera.MediaStoreSaver.compressBitmapForTargetSize(bmp, fullCfg)
+            assertTrue("Full detail bytes should be non-empty", fullBytes.isNotEmpty())
+        } finally {
+            bmp.recycle()
+        }
+    }
+
     private fun sampleTelemetry() = GpsTelemetry(
         latitude = 17.385044,
         longitude = 78.486671,

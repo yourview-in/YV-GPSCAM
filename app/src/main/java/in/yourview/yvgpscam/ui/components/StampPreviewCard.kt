@@ -310,8 +310,9 @@ private fun AdvanceOrClassicStampCard(
                         .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
                         .then(if (onMiniMapClick != null) Modifier.clickable(onClick = onMiniMapClick) else Modifier)
                 ) {
+                    val rememberedMiniMap = remember(activeMiniMap) { activeMiniMap.asImageBitmap() }
                     Image(
-                        bitmap = activeMiniMap.asImageBitmap(),
+                        bitmap = rememberedMiniMap,
                         contentDescription = "GPS mini-map preview",
                         contentScale = ContentScale.Crop,
                         alpha = textOverlayAlpha.coerceAtLeast(0.90f),
@@ -511,8 +512,9 @@ private fun ScanLocationStampCard(
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                 if (!qrBitmap.isRecycled) {
+                    val rememberedQr = remember(qrBitmap) { qrBitmap.asImageBitmap() }
                     Image(
-                        bitmap = qrBitmap.asImageBitmap(),
+                        bitmap = rememberedQr,
                         contentDescription = "Scan QR to open location coordinates",
                         modifier = Modifier
                             .size((72f * scale).dp)
@@ -789,8 +791,9 @@ private fun DateTimeStampCard(
                 }
 
                 if (config.showMiniMap && miniMapBitmap != null && !miniMapBitmap.isRecycled) {
+                    val rememberedMiniMap = remember(miniMapBitmap) { miniMapBitmap.asImageBitmap() }
                     Image(
-                        bitmap = miniMapBitmap.asImageBitmap(),
+                        bitmap = rememberedMiniMap,
                         contentDescription = "Mini-map preview",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -869,8 +872,9 @@ private fun ReportingStampCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (config.showMiniMap && miniMapBitmap != null && !miniMapBitmap.isRecycled) {
+                    val rememberedMiniMap = remember(miniMapBitmap) { miniMapBitmap.asImageBitmap() }
                     Image(
-                        bitmap = miniMapBitmap.asImageBitmap(),
+                        bitmap = rememberedMiniMap,
                         contentDescription = "Report mini-map",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -1238,8 +1242,9 @@ private fun NavigationalCompassStampCard(
                 }
 
                 if (config.showMiniMap && miniMapBitmap != null && !miniMapBitmap.isRecycled) {
+                    val rememberedMiniMap = remember(miniMapBitmap) { miniMapBitmap.asImageBitmap() }
                     Image(
-                        bitmap = miniMapBitmap.asImageBitmap(),
+                        bitmap = rememberedMiniMap,
                         contentDescription = "Compass mini-map",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -1293,26 +1298,31 @@ internal fun BrandWatermarkColumn(
     logoAlpha: Float,
     isFrontCamera: Boolean
 ) {
+    // Auto-adjusted inline brand pill (no separate bulky logo column blocking text width)
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = Modifier.width((68f * scale).dp)
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(1.5.dp)
     ) {
-        YvGpsCamLogoBadge(
-            config = config,
-            size = (36f * scale).dp,
-            alpha = logoAlpha
-        )
-        Text(
-            text = StampConfig.FIXED_BRAND_NAME,
-            color = titleColor,
-            fontFamily = primaryFont,
-            fontWeight = FontWeight.Bold,
-            fontSize = (8.0f * scale).sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            YvGpsCamLogoBadge(
+                config = config,
+                size = (18f * scale).coerceIn(15f, 24f).dp,
+                alpha = logoAlpha
+            )
+            Text(
+                text = StampConfig.FIXED_BRAND_NAME,
+                color = titleColor,
+                fontFamily = primaryFont,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = (8.4f * scale).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End
+            )
+        }
         if (config.showCameraIndicator) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1328,7 +1338,7 @@ internal fun BrandWatermarkColumn(
                     text = if (isFrontCamera) "Front" else "Rear",
                     color = titleColor,
                     fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = (7.5f * scale).sp
+                    fontSize = (7.8f * scale).sp
                 )
             }
         } else if (config.showWeather && telemetry.weatherTempCelsius?.isFinite() == true) {
@@ -1340,14 +1350,14 @@ internal fun BrandWatermarkColumn(
                     imageVector = Icons.Default.WbSunny,
                     contentDescription = "Weather temperature",
                     tint = ShutterGold,
-                    modifier = Modifier.size((11f * scale).dp)
+                    modifier = Modifier.size((10.5f * scale).dp)
                 )
                 Text(
                     text = telemetry.formatTemperature(config.unitSystem),
                     color = titleColor,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = (8.5f * scale).sp,
+                    fontSize = (8.3f * scale).sp,
                     maxLines = 1
                 )
             }
@@ -1360,7 +1370,7 @@ internal fun BrandWatermarkColumn(
                     imageVector = Icons.Default.GpsFixed,
                     contentDescription = null,
                     tint = if (telemetry.hasFix) TelemetryEmerald else ShutterGold,
-                    modifier = Modifier.size((11f * scale).dp)
+                    modifier = Modifier.size((10.5f * scale).dp)
                 )
                 Text(
                     text = telemetry.accuracyMeters?.takeIf { it.isFinite() }?.let {
@@ -1373,7 +1383,7 @@ internal fun BrandWatermarkColumn(
                     color = titleColor,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = (8.3f * scale).sp,
+                    fontSize = (8.1f * scale).sp,
                     maxLines = 1
                 )
             }

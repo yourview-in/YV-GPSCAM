@@ -185,6 +185,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import `in`.yourview.yvgpscam.R
 import `in`.yourview.yvgpscam.camera.CameraVideoCapabilityHelper
 import `in`.yourview.yvgpscam.data.model.GpsSignalState
@@ -646,10 +647,16 @@ fun CameraScreen(
 
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     val qrAnalysisExecutor = remember { Executors.newSingleThreadExecutor() }
-    val shutterSound = remember {
-        runCatching { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }.getOrNull()
-    }
+    var shutterSound by remember { mutableStateOf<MediaActionSound?>(null) }
     var lastQrScanMs by remember { mutableLongStateOf(0L) }
+    val qrBufferHolder = remember { arrayOfNulls<ByteArray>(1) }
+
+    LaunchedEffect(Unit) {
+        val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }.getOrNull()
+        }
+        shutterSound = loaded
+    }
 
     val imageAnalysis = remember {
         ImageAnalysis.Builder()
@@ -1446,7 +1453,13 @@ fun CameraScreen(
                                         val plane = proxy.planes.firstOrNull()
                                         if (plane != null) {
                                             val buf = plane.buffer
-                                            val bytes = ByteArray(buf.remaining())
+                                            val needed = buf.remaining()
+                                            val existing = qrBufferHolder[0]
+                                            val bytes = if (existing != null && existing.size == needed) {
+                                                existing
+                                            } else {
+                                                ByteArray(needed).also { qrBufferHolder[0] = it }
+                                            }
                                             buf.get(bytes)
                                             val decoded = QrCodeHelper.decodeQrFromYPlane(
                                                 yBytes = bytes,
@@ -1506,7 +1519,8 @@ fun CameraScreen(
                     context,
                     object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                         override fun onScale(detector: ScaleGestureDetector): Boolean {
-                            viewModel.setZoomRatio(hudState.zoomRatio * detector.scaleFactor)
+                            val currentZoom = viewModel.hudState.value.zoomRatio
+                            viewModel.setZoomRatio(currentZoom * detector.scaleFactor)
                             return true
                         }
                     }
@@ -2248,8 +2262,15 @@ fun CameraScreen(
                     ) {
                         val thumbPhoto = latestPhoto
                         if (thumbPhoto != null) {
+                            val thumbReq = remember(thumbPhoto.mediaUri) {
+                                ImageRequest.Builder(context)
+                                    .data(thumbPhoto.mediaUri)
+                                    .size(160)
+                                    .crossfade(false)
+                                    .build()
+                            }
                             AsyncImage(
-                                model = thumbPhoto.mediaUri,
+                                model = thumbReq,
                                 contentDescription = "Open latest capture collection",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()

@@ -33,6 +33,7 @@ import kotlin.math.sin
 class PhotoStampRenderer(private val context: Context) {
 
     private val typefaceCache = ConcurrentHashMap<Int, Typeface>()
+    private val boldTypefaceCache = ConcurrentHashMap<Typeface, Typeface>()
 
     fun stampBitmap(
         source: Bitmap,
@@ -41,14 +42,19 @@ class PhotoStampRenderer(private val context: Context) {
         miniMapBitmap: Bitmap?,
         capturedAtMillis: Long = System.currentTimeMillis(),
         isFrontCamera: Boolean = false,
-        deviceOrientationDegrees: Int = 0
+        deviceOrientationDegrees: Int = 0,
+        mutateInPlace: Boolean = false
     ): Bitmap {
-        val output = source.copy(Bitmap.Config.ARGB_8888, true)
-            ?: Bitmap.createBitmap(
-                source.width.coerceAtLeast(1),
-                source.height.coerceAtLeast(1),
-                Bitmap.Config.ARGB_8888
-            ).also { Canvas(it).drawBitmap(source, 0f, 0f, null) }
+        val output = if (mutateInPlace && source.isMutable && source.config == Bitmap.Config.ARGB_8888) {
+            source
+        } else {
+            source.copy(Bitmap.Config.ARGB_8888, true)
+                ?: Bitmap.createBitmap(
+                    source.width.coerceAtLeast(1),
+                    source.height.coerceAtLeast(1),
+                    Bitmap.Config.ARGB_8888
+                ).also { Canvas(it).drawBitmap(source, 0f, 0f, null) }
+        }
         val canvas = Canvas(output)
         val w = output.width.toFloat()
         val h = output.height.toFloat()
@@ -142,7 +148,9 @@ class PhotoStampRenderer(private val context: Context) {
         val outerMargin = shortEdge * 0.028f
 
         val typefacePrimary = loadTypeface(config.stampFont)
-        val typefaceBold = Typeface.create(typefacePrimary, Typeface.BOLD)
+        val typefaceBold = boldTypefaceCache.getOrPut(typefacePrimary) {
+            Typeface.create(typefacePrimary, Typeface.BOLD)
+        }
         val typefaceMono = loadFontCached(R.font.jetbrains_mono) ?: Typeface.MONOSPACE
 
         val accentInt = config.accentColor.argbInt
@@ -181,12 +189,13 @@ class PhotoStampRenderer(private val context: Context) {
 
         val maxCardWidth = when {
             config.template == StampTemplate.CORNER_BADGE -> (frameWidth - outerMargin * 2f) * 0.78f
-            config.template == StampTemplate.MINIMAL_BAR || config.layoutTemplate == StampLayoutTemplate.MINIMAL_BANNER ->
+            config.template == StampTemplate.MINIMAL_BAR ||
+                config.layoutTemplate == StampLayoutTemplate.MINIMAL_BANNER ->
                 frameWidth - outerMargin * 2f
             else -> min(frameWidth - outerMargin * 2f, shortEdge * 0.98f * config.stampSize.scaleFactor.coerceAtMost(1.04f))
         }
 
-        val cardPadding = if (config.layoutTemplate == StampLayoutTemplate.MINIMAL_BANNER) 14f * baseScale else 20f * baseScale
+        val cardPadding = 20f * baseScale
         val cornerRadius = 22f * baseScale
 
         val useQrPanel = config.layoutTemplate == StampLayoutTemplate.SCAN_LOCATION
@@ -207,16 +216,16 @@ class PhotoStampRenderer(private val context: Context) {
         val leftModuleWidth = when {
             useQrPanel -> 182f * baseScale
             useCompassPanel -> 182f * baseScale
-            activeMiniMap != null -> when (config.template) {
-                StampTemplate.CORNER_BADGE -> 140f * baseScale
+            activeMiniMap != null -> when {
+                config.template == StampTemplate.CORNER_BADGE -> 140f * baseScale
                 else -> 178f * baseScale
             }.coerceAtMost(maxCardWidth * 0.24f)
             else -> 0f
         }
         val leftModuleGap = if (leftModuleWidth > 0f) 18f * baseScale else 0f
 
-        val brandColWidth = 148f * baseScale
-        val brandGap = 14f * baseScale
+        val brandColWidth = 0f
+        val brandGap = 0f
 
         val headlineFontSize = 31f * baseScale
         val bodyFontSize = 21f * baseScale
@@ -453,15 +462,18 @@ class PhotoStampRenderer(private val context: Context) {
         }
 
         val centerTextMaxW = (cardWidth - cardPadding * 2f - leftModuleWidth - leftModuleGap - brandColWidth - brandGap).coerceAtLeast(140f)
+        val logoBadgeSize = 36f * baseScale
+        val inlineHeaderReserveW = (logoBadgeSize + 124f * baseScale).coerceAtMost(centerTextMaxW * 0.44f)
 
         val wrappedRows = mutableListOf<Pair<String, StampTextLine>>()
-        for (line in textLines) {
-            val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                textSize = line.size
-                typeface = line.typeface
-            }
+        val measurePaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+        for ((idx, line) in textLines.withIndex()) {
+            measurePaint.textSize = line.size
+            measurePaint.typeface = line.typeface
+            val paint = measurePaint
+            val rowMaxW = if (idx == 0) (centerTextMaxW - inlineHeaderReserveW).coerceAtLeast(110f) else centerTextMaxW
             if (line.maxLines <= 1) {
-                val ellipsized = TextUtils.ellipsize(line.text, paint, centerTextMaxW, TextUtils.TruncateAt.END).toString()
+                val ellipsized = TextUtils.ellipsize(line.text, paint, rowMaxW, TextUtils.TruncateAt.END).toString()
                 wrappedRows.add(ellipsized to line)
             } else {
                 val words = line.text.split(" ")
@@ -471,7 +483,7 @@ class PhotoStampRenderer(private val context: Context) {
                 for (word in words) {
                     if (!onSecond) {
                         val candidate = if (line1.isEmpty()) word else "$line1 $word"
-                        if (paint.measureText(candidate) <= centerTextMaxW || line1.isEmpty()) {
+                        if (paint.measureText(candidate) <= rowMaxW || line1.isEmpty()) {
                             line1.clear().append(candidate)
                         } else {
                             onSecond = true
@@ -481,7 +493,7 @@ class PhotoStampRenderer(private val context: Context) {
                         if (line2.isEmpty()) line2.append(word) else line2.append(' ').append(word)
                     }
                 }
-                wrappedRows.add(TextUtils.ellipsize(line1.toString(), paint, centerTextMaxW, TextUtils.TruncateAt.END).toString() to line)
+                wrappedRows.add(TextUtils.ellipsize(line1.toString(), paint, rowMaxW, TextUtils.TruncateAt.END).toString() to line)
                 if (line2.isNotEmpty()) {
                     wrappedRows.add(TextUtils.ellipsize(line2.toString(), paint, centerTextMaxW, TextUtils.TruncateAt.END).toString() to line)
                 }
@@ -489,11 +501,11 @@ class PhotoStampRenderer(private val context: Context) {
         }
 
         val textHeight = wrappedRows.sumOf { (_, line) -> (line.size * 1.24f + lineSpacing).toDouble() }.toFloat()
-        val logoBadgeSize = 86f * baseScale
-        val brandHeight = logoBadgeSize + 64f * baseScale
+        val brandHeight = logoBadgeSize + 12f * baseScale
         val metricsRowHeight = if (metricsList.isNotEmpty()) metaFontSize * 1.6f + 8f * baseScale else 0f
-        val contentHeight = maxOf(215f * baseScale, maxOf(textHeight, brandHeight) + metricsRowHeight)
-        val cardHeight = (contentHeight + cardPadding * 2f).coerceAtMost(frameHeight * 0.44f)
+        val minContentHeight = 172f * baseScale
+        val contentHeight = maxOf(minContentHeight, maxOf(textHeight, brandHeight) + metricsRowHeight)
+        val cardHeight = (contentHeight + cardPadding * 2f).coerceAtMost(frameHeight * 0.42f)
 
         return PreparedStampCardLayout(
             baseScale = baseScale,
@@ -556,7 +568,7 @@ class PhotoStampRenderer(private val context: Context) {
                 else -> Color.argb(46, 255, 255, 255)
             }
             style = Paint.Style.STROKE
-            strokeWidth = (1.8f * baseScale).coerceAtLeast(1f)
+            strokeWidth = (1.6f * baseScale).coerceAtLeast(1f)
         }
         canvas.drawRoundRect(cardRect, layout.cornerRadius, layout.cornerRadius, strokePaint)
 
@@ -614,64 +626,64 @@ class PhotoStampRenderer(private val context: Context) {
 
         val metricsReserve = if (layout.metricsList.isNotEmpty()) layout.metricsRowHeight + 4f * baseScale else 0f
         val maxTextBottom = cardRect.bottom - cardPadding - metricsReserve
+        val lineDrawPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
         for ((renderedText, line) in layout.wrappedRows) {
             if (cursorY + line.size > maxTextBottom) break
-            val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = line.color
-                textSize = line.size
-                typeface = line.typeface
-            }
+            lineDrawPaint.color = line.color
+            lineDrawPaint.textSize = line.size
+            lineDrawPaint.typeface = line.typeface
             cursorY += line.size
-            canvas.drawText(renderedText, actualInfoLeft, cursorY, paint)
+            canvas.drawText(renderedText, actualInfoLeft, cursorY, lineDrawPaint)
             cursorY += layout.lineSpacing + line.size * 0.2f
         }
 
-        // Right Mandatory Brand Column
-        val brandColCenterX = cardRect.right - cardPadding - layout.brandColWidth / 2f
-        val logoLeft = brandColCenterX - layout.logoBadgeSize / 2f
-        val logoTop = cardRect.top + cardPadding + 4f * baseScale
-        val logoBmp = LogoBitmapProvider.loadStampLogoBitmap(
-            context = context,
-            targetSizePx = layout.logoBadgeSize.roundToInt().coerceAtLeast(64)
-        )
-        val logoRect = RectF(logoLeft, logoTop, logoLeft + layout.logoBadgeSize, logoTop + layout.logoBadgeSize)
-        if (!logoBmp.isRecycled) {
-            drawRoundedBitmap(canvas, logoBmp, logoRect, 16f * baseScale, layout.logoAlphaInt)
-            logoBmp.recycle()
-        }
-
+        // Auto-adjusted Inline Brand Badge (logo + YVGPSCAM) tucked cleanly in top-right header row
+        val logoSize = layout.logoBadgeSize
         val brandLabel = StampConfig.FIXED_BRAND_NAME
-        val brandPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = layout.titleTextColor
-            textSize = 18.5f * baseScale
-            typeface = layout.typefaceBold
-            textAlign = Paint.Align.CENTER
-        }
-        val brandTextY = logoRect.bottom + 22f * baseScale
-        val truncatedBrand = TextUtils.ellipsize(brandLabel, brandPaint, layout.brandColWidth, TextUtils.TruncateAt.END).toString()
-        canvas.drawText(truncatedBrand, brandColCenterX, brandTextY, brandPaint)
-
         val safeTemp = telemetry.weatherTempCelsius?.takeIf { it.isFinite() }
         val safeAcc = telemetry.accuracyMeters?.takeIf { it.isFinite() }
         val rightSubText = when {
-            config.showCameraIndicator -> if (isFrontCamera) "Front Cam" else "Rear Cam"
+            config.showCameraIndicator -> if (isFrontCamera) "FRONT" else "REAR"
             config.showWeather && safeTemp != null -> "${safeTemp.roundToInt()}°C"
-            else -> safeAcc?.let { "GPS ±${it.roundToInt()}m" }
-                ?: if (telemetry.hasFix) "GPS LOCK" else "WAIT GPS"
+            else -> safeAcc?.let { "±${it.roundToInt()}m" }
+                ?: if (telemetry.hasFix) "LOCK" else "WAIT"
+        }
+
+        val brandPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = layout.titleTextColor
+            textSize = 17f * baseScale
+            typeface = layout.typefaceBold
+            textAlign = Paint.Align.RIGHT
         }
         val accPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (config.showWeather && telemetry.weatherTempCelsius != null) {
                 Color.rgb(245, 197, 24)
             } else if (telemetry.hasFix) {
-                layout.accentInt
+                Color.rgb(16, 224, 154)
             } else {
                 Color.rgb(245, 197, 24)
             }
-            textSize = 17f * baseScale
+            textSize = 14f * baseScale
             typeface = layout.typefaceMono
-            textAlign = Paint.Align.CENTER
+            textAlign = Paint.Align.RIGHT
         }
-        canvas.drawText(rightSubText, brandColCenterX, brandTextY + 24f * baseScale, accPaint)
+
+        val labelRightX = cardRect.right - cardPadding
+        val textW = maxOf(brandPaint.measureText(brandLabel), accPaint.measureText(rightSubText))
+        val badgeTop = cardRect.top + cardPadding + 1f * baseScale
+        val logoLeft = (labelRightX - textW - 8f * baseScale - logoSize).coerceAtLeast(actualInfoLeft)
+        val logoRect = RectF(logoLeft, badgeTop, logoLeft + logoSize, badgeTop + logoSize)
+
+        val logoBmp = LogoBitmapProvider.getSharedStampLogoBitmap(
+            context = context,
+            targetSizePx = logoSize.roundToInt().coerceAtLeast(36)
+        )
+        if (!logoBmp.isRecycled) {
+            drawRoundedBitmap(canvas, logoBmp, logoRect, 8f * baseScale, layout.logoAlphaInt)
+            // Do NOT recycle logoBmp: it is owned by LogoBitmapProvider's shared cache.
+        }
+        canvas.drawText(brandLabel, labelRightX, badgeTop + logoSize * 0.44f, brandPaint)
+        canvas.drawText(rightSubText, labelRightX, badgeTop + logoSize * 0.94f, accPaint)
 
         if (layout.metricsList.isNotEmpty()) {
             val metricsY = cardRect.bottom - cardPadding - 4f * baseScale
@@ -683,15 +695,15 @@ class PhotoStampRenderer(private val context: Context) {
             }
             val dotRadius = 5.5f * baseScale
             val availableRight = cardRect.right - cardPadding
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+            }
             for ((label, dotColor) in layout.metricsList) {
                 val textW = metricTextPaint.measureText(label)
                 val itemTotalW = dotRadius * 2f + 8f * baseScale + textW + 22f * baseScale
                 if (metricCursorX + textW + dotRadius * 2f > availableRight) break
 
-                val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.argb(layout.foregroundAlphaInt, Color.red(dotColor), Color.green(dotColor), Color.blue(dotColor))
-                    style = Paint.Style.FILL
-                }
+                dotPaint.color = Color.argb(layout.foregroundAlphaInt, Color.red(dotColor), Color.green(dotColor), Color.blue(dotColor))
                 canvas.drawCircle(
                     metricCursorX + dotRadius,
                     metricsY - layout.metaFontSize * 0.34f,

@@ -9,8 +9,15 @@ import `in`.yourview.yvgpscam.data.local.OfflineRegionDao
 import `in`.yourview.yvgpscam.data.model.MapStyle
 import `in`.yourview.yvgpscam.data.model.OfflineRegionEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -22,6 +29,8 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.cos
@@ -473,56 +482,71 @@ class OfflineMapRepository(
             )
         }
 
-        var completed = 0
-        var failed = 0
-        var consecutiveNetworkFails = 0
-        var totalBytes = 0L
+        val completed = AtomicInteger(0)
+        val failed = AtomicInteger(0)
+        val consecutiveNetworkFails = AtomicInteger(0)
+        val totalBytes = AtomicLong(0L)
+        val totalTiles = tiles.size
 
         onProgress(
             DownloadProgress(
                 isDownloading = true,
                 regionName = regionName,
                 completedTiles = 0,
-                totalTiles = tiles.size
+                totalTiles = totalTiles
             )
         )
 
-        for (tile in tiles) {
-            val existing = getTileFile(tile.z, tile.x, tile.y)
-            if (existing.exists() && existing.length() > 0L) {
-                totalBytes += existing.length()
-                completed++
-                consecutiveNetworkFails = 0
-            } else {
-                val bytes = fetchTileFromNetworkAndCache(tile.z, tile.x, tile.y)
-                if (bytes != null) {
-                    totalBytes += bytes.size
-                    completed++
-                    consecutiveNetworkFails = 0
-                } else {
-                    failed++
-                    consecutiveNetworkFails++
-                    if (consecutiveNetworkFails >= 4 && !isNetworkUsableForTiles()) {
-                        break
+        val semaphore = Semaphore(6)
+        coroutineScope {
+            tiles.map { tile ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        if (consecutiveNetworkFails.get() >= 6 && !isNetworkUsableForTiles()) {
+                            failed.incrementAndGet()
+                            return@withPermit
+                        }
+                        val existing = getTileFile(tile.z, tile.x, tile.y)
+                        if (existing.exists() && existing.length() > 0L) {
+                            totalBytes.addAndGet(existing.length())
+                            completed.incrementAndGet()
+                            consecutiveNetworkFails.set(0)
+                        } else {
+                            val bytes = fetchTileFromNetworkAndCache(tile.z, tile.x, tile.y)
+                            if (bytes != null) {
+                                totalBytes.addAndGet(bytes.size.toLong())
+                                completed.incrementAndGet()
+                                consecutiveNetworkFails.set(0)
+                            } else {
+                                failed.incrementAndGet()
+                                consecutiveNetworkFails.incrementAndGet()
+                            }
+                        }
+                        val doneCount = completed.get() + failed.get()
+                        if (doneCount == totalTiles || doneCount % 2 == 0) {
+                            onProgress(
+                                DownloadProgress(
+                                    isDownloading = true,
+                                    regionName = regionName,
+                                    completedTiles = doneCount,
+                                    totalTiles = totalTiles,
+                                    failedTiles = failed.get()
+                                )
+                            )
+                        }
                     }
                 }
-            }
-            onProgress(
-                DownloadProgress(
-                    isDownloading = true,
-                    regionName = regionName,
-                    completedTiles = completed + failed,
-                    totalTiles = tiles.size,
-                    failedTiles = failed
-                )
-            )
+            }.awaitAll()
         }
 
-        if (completed == 0) {
+        val finalCompleted = completed.get()
+        if (finalCompleted == 0) {
             return@withContext Result.failure(
                 IllegalStateException("Unable to download map tiles. Check internet connectivity.")
             )
         }
+
+        val finalBytes = totalBytes.get()
 
         val entity = OfflineRegionEntity(
             name = regionName.ifBlank { "Offline Area" },
@@ -531,8 +555,8 @@ class OfflineMapRepository(
             radiusKm = radiusKm,
             zoomMin = zoomMin,
             zoomMax = zoomMax,
-            tileCount = completed,
-            sizeBytes = totalBytes,
+            tileCount = finalCompleted,
+            sizeBytes = finalBytes,
             downloadedAtMillis = System.currentTimeMillis()
         )
         val id = regionDao.insertRegion(entity)
@@ -554,13 +578,24 @@ class OfflineMapRepository(
         regionDao.deleteRegionById(region.id)
     }
 
-    suspend fun getTotalDiskCacheBytes(): Long = withContext(Dispatchers.IO) {
-        tilesRootDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    suspend fun getDiskCacheStats(): Pair<Long, Int> = withContext(Dispatchers.IO) {
+        var bytes = 0L
+        var count = 0
+        tilesRootDir.walkTopDown().forEach { file ->
+            if (file.isFile) {
+                bytes += file.length()
+                val ext = file.extension
+                if (ext == "png" || ext == "jpg") {
+                    count++
+                }
+            }
+        }
+        bytes to count
     }
 
-    suspend fun getTotalCachedTileCount(): Int = withContext(Dispatchers.IO) {
-        tilesRootDir.walkTopDown().count { it.isFile && (it.extension == "png" || it.extension == "jpg") }
-    }
+    suspend fun getTotalDiskCacheBytes(): Long = getDiskCacheStats().first
+
+    suspend fun getTotalCachedTileCount(): Int = getDiskCacheStats().second
 
     companion object {
         private const val CIRCUIT_BREAKER_BACKOFF_MS = 12_000L
@@ -570,6 +605,13 @@ class OfflineMapRepository(
             .readTimeout(3000, TimeUnit.MILLISECONDS)
             .writeTimeout(3000, TimeUnit.MILLISECONDS)
             .callTimeout(4000, TimeUnit.MILLISECONDS)
+            .connectionPool(ConnectionPool(8, 2, TimeUnit.MINUTES))
+            .dispatcher(
+                Dispatcher().apply {
+                    maxRequests = 32
+                    maxRequestsPerHost = 12
+                }
+            )
             .build()
 
         fun lonToTileX(lon: Double, zoom: Int): Int {

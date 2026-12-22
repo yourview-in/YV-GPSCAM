@@ -68,9 +68,10 @@ enum class StampAccentColor(
 }
 
 enum class StampSize(val displayName: String, val scaleFactor: Float) {
-    COMPACT("Compact", 0.82f),
-    MEDIUM("Standard", 1.0f),
-    LARGE("Large", 1.22f)
+    MICRO("Micro", 0.78f),
+    COMPACT("Compact", 0.92f),
+    MEDIUM("Standard", 1.08f),
+    LARGE("Large", 1.26f)
 }
 
 enum class StampPosition(val displayName: String, val shortLabel: String) {
@@ -117,6 +118,56 @@ enum class PhotoQualityLevel(val displayName: String, val jpegQuality: Int) {
     HIGH("High (95%)", 95),
     MEDIUM("Medium (85%)", 85),
     STANDARD("Standard (75%)", 75)
+}
+
+enum class OutputFileSizePreset(
+    val displayName: String,
+    val shortLabel: String,
+    val maxDimensionPx: Int,
+    val targetMaxKb: Int,
+    val initialQuality: Int,
+    val minQuality: Int
+) {
+    SMART_HQ_LOW_SIZE(
+        displayName = "Smart HQ Low Size",
+        shortLabel = "Smart ~450 KB",
+        maxDimensionPx = 2200,
+        targetMaxKb = 500,
+        initialQuality = 88,
+        minQuality = 68
+    ),
+    ULTRA_COMPACT(
+        displayName = "Ultra Compact",
+        shortLabel = "~220 KB",
+        maxDimensionPx = 1600,
+        targetMaxKb = 250,
+        initialQuality = 80,
+        minQuality = 55
+    ),
+    BALANCED_HD(
+        displayName = "Balanced HD",
+        shortLabel = "~900 KB",
+        maxDimensionPx = 2600,
+        targetMaxKb = 950,
+        initialQuality = 90,
+        minQuality = 72
+    ),
+    MAXIMUM_DETAIL(
+        displayName = "Maximum Detail",
+        shortLabel = "Full Size",
+        maxDimensionPx = 3200,
+        targetMaxKb = 0,
+        initialQuality = 95,
+        minQuality = 82
+    ),
+    CUSTOM(
+        displayName = "Custom Size Cap",
+        shortLabel = "Custom KB",
+        maxDimensionPx = 2400,
+        targetMaxKb = 500,
+        initialQuality = 88,
+        minQuality = 52
+    )
 }
 
 enum class VideoQualityLevel(val displayName: String) {
@@ -210,6 +261,8 @@ data class StampConfig(
     val appLanguage: String = "English",
     val appThemeMode: AppThemeMode = AppThemeMode.DARK,
     val photoQuality: PhotoQualityLevel = PhotoQualityLevel.HIGH,
+    val outputFileSizePreset: OutputFileSizePreset = OutputFileSizePreset.SMART_HQ_LOW_SIZE,
+    val customMaxFileSizeKb: Int = 500,
     val videoQuality: VideoQualityLevel = VideoQualityLevel.FHD_1080P,
     val volumeButtonAction: VolumeButtonAction = VolumeButtonAction.PHOTO_CAPTURE,
     val screenTapAction: ScreenTapAction = ScreenTapAction.FOCUS,

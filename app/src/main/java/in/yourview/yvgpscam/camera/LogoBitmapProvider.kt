@@ -10,31 +10,52 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import android.util.LruCache
 import `in`.yourview.yvgpscam.R
 
 object LogoBitmapProvider {
 
     @Volatile
     private var cachedMasterLogo: Bitmap? = null
+    private val scaledLogoCache = LruCache<Int, Bitmap>(8)
 
-    fun loadStampLogoBitmap(context: Context, targetSizePx: Int = 160): Bitmap {
-        val master = cachedMasterLogo?.takeIf { !it.isRecycled } ?: synchronized(this) {
+    private fun getOrDecodeMaster(context: Context): Bitmap? {
+        return cachedMasterLogo?.takeIf { !it.isRecycled } ?: synchronized(this) {
             cachedMasterLogo?.takeIf { !it.isRecycled }
                 ?: BitmapFactory.decodeResource(context.resources, R.drawable.img_brand_yv_logo)
                     ?.also { cachedMasterLogo = it }
         }
-        return if (master != null) {
-            // Return an independent scaled/copied bitmap because callers recycle the returned instance
-            if (master.width == targetSizePx && master.height == targetSizePx) {
-                master.copy(Bitmap.Config.ARGB_8888, false) ?: renderYvGoldMarkBitmap(targetSizePx)
+    }
+
+    /**
+     * Returns a shared, cached logo bitmap owned by [LogoBitmapProvider].
+     * Callers MUST NOT recycle the returned bitmap.
+     */
+    fun getSharedStampLogoBitmap(context: Context, targetSizePx: Int = 160): Bitmap {
+        val safeSize = targetSizePx.coerceIn(24, 512)
+        scaledLogoCache.get(safeSize)?.let { cached ->
+            if (!cached.isRecycled) return cached
+        }
+        val master = getOrDecodeMaster(context)
+        val result = if (master != null) {
+            if (master.width == safeSize && master.height == safeSize) {
+                master
             } else {
                 runCatching {
-                    Bitmap.createScaledBitmap(master, targetSizePx, targetSizePx, true)
-                }.getOrElse { renderYvGoldMarkBitmap(targetSizePx) }
+                    Bitmap.createScaledBitmap(master, safeSize, safeSize, true)
+                }.getOrElse { renderYvGoldMarkBitmap(safeSize) }
             }
         } else {
-            renderYvGoldMarkBitmap(targetSizePx)
+            renderYvGoldMarkBitmap(safeSize)
         }
+        scaledLogoCache.put(safeSize, result)
+        return result
+    }
+
+    fun loadStampLogoBitmap(context: Context, targetSizePx: Int = 160): Bitmap {
+        val shared = getSharedStampLogoBitmap(context, targetSizePx)
+        // Return an independent copy because existing callers recycle the returned instance
+        return shared.copy(Bitmap.Config.ARGB_8888, false) ?: renderYvGoldMarkBitmap(targetSizePx)
     }
 
     fun renderYvGoldMarkBitmap(size: Int = 160): Bitmap {

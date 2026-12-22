@@ -16,7 +16,11 @@ import `in`.yourview.yvgpscam.camera.LogoBitmapProvider
 import `in`.yourview.yvgpscam.data.model.CapturedPhotoEntity
 import `in`.yourview.yvgpscam.data.model.GpsTelemetry
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -51,7 +55,9 @@ object PdfReportGenerator {
             val outputFile = File(reportsDir, "YVGPSCAM_Report_$stamp.pdf")
 
             val document = PdfDocument()
-            val logoBmp = runCatching { LogoBitmapProvider.loadStampLogoBitmap(context, 72) }.getOrNull()
+            val logoBmp = runCatching { LogoBitmapProvider.getSharedStampLogoBitmap(context, 72) }.getOrNull()
+            val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            val placeholderBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(226, 232, 240) }
 
             val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(17, 24, 34) }
             val goldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(245, 197, 24) }
@@ -143,6 +149,15 @@ object PdfReportGenerator {
                     canvas.drawText("YVGPSCAM Official Telemetry Log", titleLeft, 74f, subHeaderPaint)
                 }
 
+                // Decode this page's thumbnails concurrently off the canvas draw path
+                val pageThumbs = coroutineScope {
+                    chunk.map { photo ->
+                        async(Dispatchers.IO) {
+                            loadSampledBitmap(context, photo.mediaUri, 340)
+                        }
+                    }.awaitAll()
+                }
+
                 // Render up to 3 photo cards on the page
                 var yCursor = 112f
                 val cardWidth = PAGE_WIDTH - MARGIN * 2f
@@ -156,13 +171,12 @@ object PdfReportGenerator {
 
                     // Photo Thumbnail on left
                     val thumbRect = RectF(cardRect.left + 12f, cardRect.top + 12f, cardRect.left + 178f, cardRect.bottom - 12f)
-                    val thumb = loadSampledBitmap(context, photo.mediaUri, 340)
+                    val thumb = pageThumbs[idx]
                     if (thumb != null) {
-                        drawCenterCroppedBitmap(canvas, thumb, thumbRect)
+                        drawCenterCroppedBitmap(canvas, thumb, thumbRect, bitmapPaint)
                         thumb.recycle()
                     } else {
-                        val phPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(226, 232, 240) }
-                        canvas.drawRoundRect(thumbRect, 6f, 6f, phPaint)
+                        canvas.drawRoundRect(thumbRect, 6f, 6f, placeholderBgPaint)
                         canvas.drawText(
                             if (photo.isVideo) "VIDEO" else "MEDIA",
                             thumbRect.centerX() - 18f,
@@ -260,11 +274,11 @@ object PdfReportGenerator {
                 document.finishPage(page)
             }
 
-            FileOutputStream(outputFile).use { fos ->
-                document.writeTo(fos)
+            BufferedOutputStream(FileOutputStream(outputFile), 64 * 1024).use { bos ->
+                document.writeTo(bos)
+                bos.flush()
             }
             document.close()
-            logoBmp?.recycle()
 
             GeneratedPdfReport(
                 file = outputFile,
@@ -286,14 +300,17 @@ object PdfReportGenerator {
             while (boundsOpts.outWidth / inSample > maxSize * 2 || boundsOpts.outHeight / inSample > maxSize * 2) {
                 inSample *= 2
             }
-            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = inSample }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = inSample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
             context.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, decodeOpts)
             }
         }.getOrNull()
     }
 
-    private fun drawCenterCroppedBitmap(canvas: Canvas, bitmap: Bitmap, dest: RectF) {
+    private fun drawCenterCroppedBitmap(canvas: Canvas, bitmap: Bitmap, dest: RectF, paint: Paint) {
         val scale = maxOf(dest.width() / bitmap.width.toFloat(), dest.height() / bitmap.height.toFloat())
         val scaledW = bitmap.width * scale
         val scaledH = bitmap.height * scale
@@ -301,7 +318,7 @@ object PdfReportGenerator {
         val top = dest.centerY() - scaledH / 2f
         canvas.save()
         canvas.clipRect(dest)
-        canvas.drawBitmap(bitmap, null, RectF(left, top, left + scaledW, top + scaledH), null)
+        canvas.drawBitmap(bitmap, null, RectF(left, top, left + scaledW, top + scaledH), paint)
         canvas.restore()
     }
 }

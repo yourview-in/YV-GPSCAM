@@ -842,8 +842,16 @@ private fun PendingLocalPhotoCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val localCtx = LocalContext.current
+            val thumbReq = remember(photo.mediaUri) {
+                ImageRequest.Builder(localCtx)
+                    .data(photo.mediaUri)
+                    .size(160)
+                    .crossfade(false)
+                    .build()
+            }
             AsyncImage(
-                model = photo.mediaUri,
+                model = thumbReq,
                 contentDescription = photo.displayName,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

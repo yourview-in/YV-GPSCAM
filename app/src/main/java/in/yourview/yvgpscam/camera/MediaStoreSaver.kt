@@ -31,6 +31,7 @@ import `in`.yourview.yvgpscam.data.cloud.NetworkConnectivityObserver
 import `in`.yourview.yvgpscam.data.model.CapturedPhotoEntity
 import `in`.yourview.yvgpscam.data.model.FileNameField
 import `in`.yourview.yvgpscam.data.model.GpsTelemetry
+import `in`.yourview.yvgpscam.data.model.OutputFileSizePreset
 import `in`.yourview.yvgpscam.data.model.StampConfig
 import `in`.yourview.yvgpscam.data.model.StampPosition
 import `in`.yourview.yvgpscam.ui.viewmodel.CameraAspectRatio
@@ -40,7 +41,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.BufferedOutputStream
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -66,7 +69,8 @@ class MediaStoreSaver(
         targetAspectRatio: CameraAspectRatio = CameraAspectRatio.FULL
     ): Result<CapturedPhotoEntity> = withContext(Dispatchers.IO) {
         runCatching {
-            val decoded = decodeOrientedBitmap(jpegBytes, mirrorHorizontal)
+            val targetMaxDim = config.outputFileSizePreset.maxDimensionPx
+            val decoded = decodeOrientedBitmap(jpegBytes, mirrorHorizontal, maxDimensionPx = targetMaxDim)
                 ?: throw IllegalStateException("Failed to decode captured photo")
             val cropped = cropBitmapToAspectRatio(decoded, targetAspectRatio)
             if (cropped !== decoded) decoded.recycle()
@@ -91,7 +95,8 @@ class MediaStoreSaver(
                 miniMapBitmap = miniMapBitmap,
                 capturedAtMillis = now,
                 isFrontCamera = isFrontCamera,
-                deviceOrientationDegrees = deviceOrientationDegrees
+                deviceOrientationDegrees = deviceOrientationDegrees,
+                mutateInPlace = true
             )
             if (stamped !== cropped) cropped.recycle()
             persistStampedBitmap(stamped, telemetry, config, fileName, now)
@@ -105,7 +110,10 @@ class MediaStoreSaver(
         miniMapBitmap: Bitmap?
     ): Result<CapturedPhotoEntity> = withContext(Dispatchers.IO) {
         runCatching {
-            val decoded = decodeSampledOrientedBitmapFromUri(sourceUri, maxDimensionPx = 3200)
+            val decoded = decodeSampledOrientedBitmapFromUri(
+                sourceUri,
+                maxDimensionPx = config.outputFileSizePreset.maxDimensionPx
+            )
                 ?: throw IllegalStateException("Unable to decode selected image")
             val now = System.currentTimeMillis()
             val fileName = buildCustomFileName(config, telemetry, now)
@@ -114,7 +122,8 @@ class MediaStoreSaver(
                 telemetry = telemetry,
                 config = config,
                 miniMapBitmap = miniMapBitmap,
-                capturedAtMillis = now
+                capturedAtMillis = now,
+                mutateInPlace = true
             )
             if (stamped !== decoded) decoded.recycle()
             persistStampedBitmap(stamped, telemetry, config, fileName, now)
@@ -282,7 +291,10 @@ class MediaStoreSaver(
             var completed = false
             try {
                 resolver.openOutputStream(insertedUri)?.use { out ->
-                    FileInputStream(sourceFile).use { input -> input.copyTo(out) }
+                    BufferedOutputStream(out, STREAM_BUFFER_BYTES).use { buffered ->
+                        FileInputStream(sourceFile).use { input -> input.copyTo(buffered, STREAM_BUFFER_BYTES) }
+                        buffered.flush()
+                    }
                 } ?: throw IllegalStateException("Failed to open output stream for video")
                 values.clear()
                 values.put(MediaStore.Video.Media.IS_PENDING, 0)
@@ -300,7 +312,10 @@ class MediaStoreSaver(
             }
             val outFile = File(dir, fileName)
             FileInputStream(sourceFile).use { input ->
-                FileOutputStream(outFile).use { fos -> input.copyTo(fos) }
+                BufferedOutputStream(FileOutputStream(outFile), STREAM_BUFFER_BYTES).use { fos ->
+                    input.copyTo(fos, STREAM_BUFFER_BYTES)
+                    fos.flush()
+                }
             }
             runCatching {
                 FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
@@ -467,7 +482,10 @@ class MediaStoreSaver(
             var completed = false
             try {
                 resolver.openOutputStream(insertedUri)?.use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, out)
+                    BufferedOutputStream(out, STREAM_BUFFER_BYTES).use { buffered ->
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, buffered)
+                        buffered.flush()
+                    }
                 }
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
@@ -483,8 +501,9 @@ class MediaStoreSaver(
                 mkdirs()
             }
             val outFile = File(dir, fileName)
-            FileOutputStream(outFile).use { fos ->
+            BufferedOutputStream(FileOutputStream(outFile), STREAM_BUFFER_BYTES).use { fos ->
                 bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, fos)
+                fos.flush()
             }
         }
     }
@@ -498,7 +517,7 @@ class MediaStoreSaver(
     ): CapturedPhotoEntity {
         val width = stamped.width
         val height = stamped.height
-        val quality = config.photoQuality.jpegQuality.coerceIn(70, 98)
+        val encodedBytes = compressBitmapForTargetSize(stamped, config)
 
         val uri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
@@ -514,7 +533,10 @@ class MediaStoreSaver(
             var completed = false
             try {
                 resolver.openOutputStream(insertedUri)?.use { out ->
-                    stamped.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                    BufferedOutputStream(out, STREAM_BUFFER_BYTES).use { buffered ->
+                        buffered.write(encodedBytes)
+                        buffered.flush()
+                    }
                 } ?: throw IllegalStateException("Failed to open output stream for photo")
 
                 writeExifToUri(insertedUri, telemetry, config, now)
@@ -534,8 +556,9 @@ class MediaStoreSaver(
                 mkdirs()
             }
             val outFile = File(dir, fileName)
-            FileOutputStream(outFile).use { fos ->
-                stamped.compress(Bitmap.CompressFormat.JPEG, quality, fos)
+            BufferedOutputStream(FileOutputStream(outFile), STREAM_BUFFER_BYTES).use { fos ->
+                fos.write(encodedBytes)
+                fos.flush()
             }
             writeExifToFile(outFile, telemetry, config, now)
             runCatching {
@@ -641,6 +664,74 @@ class MediaStoreSaver(
     }
 
     companion object {
+        private const val STREAM_BUFFER_BYTES = 64 * 1024
+
+        /**
+         * Fast adaptive JPEG encoder that delivers high perceptual quality at low storage size
+         * while honoring the user's selected [OutputFileSizePreset] and custom KB cap.
+         */
+        fun compressBitmapForTargetSize(
+            bitmap: Bitmap,
+            config: StampConfig
+        ): ByteArray {
+            val preset = config.outputFileSizePreset
+            val targetKb = when (preset) {
+                OutputFileSizePreset.CUSTOM -> config.customMaxFileSizeKb.coerceIn(150, 2500)
+                else -> preset.targetMaxKb
+            }
+            val baos = ByteArrayOutputStream(256 * 1024)
+
+            if (targetKb <= 0 || preset == OutputFileSizePreset.MAXIMUM_DETAIL) {
+                val maxQuality = config.photoQuality.jpegQuality.coerceIn(75, 98)
+                bitmap.compress(Bitmap.CompressFormat.JPEG, maxQuality, baos)
+                return baos.toByteArray()
+            }
+
+            val targetBytes = targetKb * 1024
+            var quality = minOf(preset.initialQuality, config.photoQuality.jpegQuality)
+                .coerceIn(preset.minQuality, 95)
+
+            // Fast adaptive quality sweep (at most 4 passes)
+            for (attempt in 0..3) {
+                baos.reset()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                val sizeBytes = baos.size()
+                if (sizeBytes <= targetBytes || quality <= preset.minQuality) {
+                    break
+                }
+                val ratio = targetBytes.toFloat() / sizeBytes.toFloat()
+                val drop = when {
+                    ratio < 0.45f -> 14
+                    ratio < 0.65f -> 9
+                    else -> 5
+                }
+                quality = (quality - drop).coerceAtLeast(preset.minQuality)
+            }
+
+            // If still over budget on an extremely noisy/detailed frame, apply one crisp scale-down pass
+            if (baos.size() > (targetBytes * 1.15f).roundToInt() && maxOf(bitmap.width, bitmap.height) > 1280) {
+                val scale = (targetBytes.toFloat() / baos.size().toFloat())
+                    .let { kotlin.math.sqrt(it.toDouble()).toFloat() }
+                    .coerceIn(0.68f, 0.90f)
+                val newW = (bitmap.width * scale).roundToInt().coerceAtLeast(640)
+                val newH = (bitmap.height * scale).roundToInt().coerceAtLeast(640)
+                val resized = runCatching { Bitmap.createScaledBitmap(bitmap, newW, newH, true) }.getOrNull()
+                if (resized != null) {
+                    try {
+                        val resizedBaos = ByteArrayOutputStream(targetBytes.coerceAtMost(512 * 1024))
+                        resized.compress(Bitmap.CompressFormat.JPEG, quality.coerceAtLeast(preset.minQuality), resizedBaos)
+                        if (resizedBaos.size() < baos.size()) {
+                            return resizedBaos.toByteArray()
+                        }
+                    } finally {
+                        if (resized !== bitmap && !resized.isRecycled) resized.recycle()
+                    }
+                }
+            }
+
+            return baos.toByteArray()
+        }
+
         fun calculateInSampleSize(
             rawWidth: Int,
             rawHeight: Int,

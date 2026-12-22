@@ -689,7 +689,7 @@ fun GalleryScreen(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(photos, key = { it.id }) { photo ->
+                        items(photos, key = { it.id }, contentType = { if (it.isVideo) "video_list" else "photo_list" }) { photo ->
                             GalleryPhotoListCard(
                                 photo = photo,
                                 isSelectionMode = isSelectionMode,
@@ -716,7 +716,7 @@ fun GalleryScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        items(photos, key = { it.id }) { photo ->
+                        items(photos, key = { it.id }, contentType = { if (it.isVideo) "video_grid" else "photo_grid" }) { photo ->
                             GalleryPhotoGridCard(
                                 photo = photo,
                                 isSelectionMode = isSelectionMode,
@@ -1028,7 +1028,11 @@ private fun GalleryPhotoListCard(
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 val req = remember(photo.mediaUri) {
-                    ImageRequest.Builder(context).data(photo.mediaUri).crossfade(false).build()
+                    ImageRequest.Builder(context)
+                        .data(photo.mediaUri)
+                        .size(720, 400)
+                        .crossfade(false)
+                        .build()
                 }
                 AsyncImage(
                     model = req,

@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -144,7 +146,8 @@ class CameraViewModel(
     )
 
     val latestPhoto: StateFlow<CapturedPhotoEntity?> = photoRepository.allPhotos
-        .combine(MutableStateFlow(Unit)) { list, _ -> list.firstOrNull() }
+        .map { it.firstOrNull() }
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val _hudState = MutableStateFlow(CameraHudState())
@@ -213,39 +216,61 @@ class CameraViewModel(
         locationManager.addLocationUpdatesListener(miniMapLocationUpdatesListener)
 
         viewModelScope.launch {
-            combine(telemetry, stampConfig, _miniMapThresholdEvents) { tel, cfg, _ -> tel to cfg }
-                .collectLatest { (tel, cfg) ->
-                    val styleKey = "${cfg.mapStyle}_${cfg.offlineOnlyMapMode}_${cfg.accentColor}_${cfg.template}_${cfg.layoutTemplate}"
+            data class MiniMapTrigger(
+                val lat: Double?,
+                val lon: Double?,
+                val mapStyle: MapStyle,
+                val offlineOnly: Boolean,
+                val accentColorInt: Int,
+                val isLightCard: Boolean,
+                val styleKey: String,
+                val thresholdTick: Long
+            )
+
+            combine(telemetry, stampConfig, _miniMapThresholdEvents) { tel, cfg, tick ->
+                MiniMapTrigger(
+                    lat = tel.latitude,
+                    lon = tel.longitude,
+                    mapStyle = cfg.mapStyle,
+                    offlineOnly = cfg.offlineOnlyMapMode,
+                    accentColorInt = cfg.accentColor.argbInt,
+                    isLightCard = cfg.template == StampTemplate.CLASSIC_WHITE ||
+                        cfg.layoutTemplate == StampLayoutTemplate.CLASSIC,
+                    styleKey = "${cfg.mapStyle}_${cfg.offlineOnlyMapMode}_${cfg.accentColor}_${cfg.template}_${cfg.layoutTemplate}",
+                    thresholdTick = tick
+                )
+            }
+                .distinctUntilChanged()
+                .collectLatest { trigger ->
                     val movedBeyondThreshold = hasMovedBeyondMiniMapThreshold(
                         lastLat = lastRenderedLat,
                         lastLon = lastRenderedLon,
-                        newLat = tel.latitude,
-                        newLon = tel.longitude
+                        newLat = trigger.lat,
+                        newLon = trigger.lon
                     )
-                    if (_miniMapBitmap.value == null || movedBeyondThreshold || styleKey != lastRenderedStyleKey) {
-                        lastRenderedLat = tel.latitude
-                        lastRenderedLon = tel.longitude
-                        lastRenderedStyleKey = styleKey
+                    if (_miniMapBitmap.value == null || movedBeyondThreshold || trigger.styleKey != lastRenderedStyleKey) {
+                        lastRenderedLat = trigger.lat
+                        lastRenderedLon = trigger.lon
+                        lastRenderedStyleKey = trigger.styleKey
                         val bmp = miniMapRenderer.renderMiniMapBitmap(
-                            latitude = tel.latitude,
-                            longitude = tel.longitude,
+                            latitude = trigger.lat,
+                            longitude = trigger.lon,
                             zoom = 15,
                             outputSizePx = 280,
-                            mapStyle = cfg.mapStyle,
-                            offlineOnly = cfg.offlineOnlyMapMode,
-                            accentColorInt = cfg.accentColor.argbInt,
-                            isLightCard = cfg.template == StampTemplate.CLASSIC_WHITE ||
-                                cfg.layoutTemplate == StampLayoutTemplate.CLASSIC
+                            mapStyle = trigger.mapStyle,
+                            offlineOnly = trigger.offlineOnly,
+                            accentColorInt = trigger.accentColorInt,
+                            isLightCard = trigger.isLightCard
                         )
                         _miniMapBitmap.value = bmp
                         _miniMapRefreshCount.update { it + 1L }
 
-                        val lat = tel.latitude
-                        val lon = tel.longitude
-                        if (lat != null && lon != null && !cfg.offlineOnlyMapMode && isOnlineFlow.value) {
+                        val lat = trigger.lat
+                        val lon = trigger.lon
+                        if (lat != null && lon != null && !trigger.offlineOnly && isOnlineFlow.value) {
                             val tileX = OfflineMapRepository.lonToTileX(lon, 15)
                             val tileY = OfflineMapRepository.latToTileY(lat, 15)
-                            val tileKey = "${cfg.mapStyle}_15_${tileX}_$tileY"
+                            val tileKey = "${trigger.mapStyle}_15_${tileX}_$tileY"
                             if (tileKey != lastPrewarmedTileKey) {
                                 lastPrewarmedTileKey = tileKey
                                 viewModelScope.launch {
@@ -253,7 +278,7 @@ class CameraViewModel(
                                         latitude = lat,
                                         longitude = lon,
                                         zoom = 15,
-                                        mapStyle = cfg.mapStyle
+                                        mapStyle = trigger.mapStyle
                                     )
                                 }
                             }

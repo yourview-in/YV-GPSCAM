@@ -16,7 +16,9 @@ import `in`.yourview.yvgpscam.data.model.MapStyle
 import `in`.yourview.yvgpscam.data.model.StampConfig
 import `in`.yourview.yvgpscam.data.model.StampTemplate
 import `in`.yourview.yvgpscam.map.MiniMapTileRenderer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,8 +26,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -80,8 +84,10 @@ class GalleryViewModel(
     private val _selectedPhotoIds = MutableStateFlow<Set<Long>>(emptySet())
     val selectedPhotoIds: StateFlow<Set<Long>> = _selectedPhotoIds.asStateFlow()
 
-    @OptIn(ExperimentalCoroutinesApi::class)
+    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     private val searchResults: Flow<List<CapturedPhotoEntity>> = _searchQuery
+        .debounce { query -> if (query.isBlank()) 0L else 150L }
+        .distinctUntilChanged()
         .flatMapLatest { query -> photoRepository.searchPhotos(query) }
 
     val photos: StateFlow<List<CapturedPhotoEntity>> = combine(
@@ -99,7 +105,9 @@ class GalleryViewModel(
                 afterStart && beforeEnd
             }
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val stampConfig: StateFlow<StampConfig> = stampPrefs.stampConfig
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), StampConfig())

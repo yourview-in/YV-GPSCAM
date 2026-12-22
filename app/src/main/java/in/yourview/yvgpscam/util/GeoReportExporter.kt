@@ -27,18 +27,19 @@ object GeoReportExporter {
         context: Context,
         title: String,
         photos: List<CapturedPhotoEntity>
-    ): Result<GeneratedGeoExport> = withContext(Dispatchers.IO) {
-        runCatching {
+    ): Result<GeneratedGeoExport> = runCatching {
+        val content = withContext(Dispatchers.Default) { buildKmlString(title, photos) }
+        val photoCount = photos.count { it.latitude != null && it.longitude != null }
+        withContext(Dispatchers.IO) {
             val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val outFile = File(reportsDir, "YVGPSCAM_Waypoints_$stamp.kml")
-            val content = buildKmlString(title, photos)
             outFile.writeText(content, Charsets.UTF_8)
             GeneratedGeoExport(
                 file = outFile,
                 mimeType = "application/vnd.google-earth.kml+xml",
                 formatLabel = "KML",
-                photoCount = photos.count { it.latitude != null && it.longitude != null }
+                photoCount = photoCount
             )
         }
     }
@@ -46,12 +47,12 @@ object GeoReportExporter {
     suspend fun exportCsv(
         context: Context,
         photos: List<CapturedPhotoEntity>
-    ): Result<GeneratedGeoExport> = withContext(Dispatchers.IO) {
-        runCatching {
+    ): Result<GeneratedGeoExport> = runCatching {
+        val content = withContext(Dispatchers.Default) { buildCsvString(photos) }
+        withContext(Dispatchers.IO) {
             val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val outFile = File(reportsDir, "YVGPSCAM_FieldLog_$stamp.csv")
-            val content = buildCsvString(photos)
             outFile.writeText(content, Charsets.UTF_8)
             GeneratedGeoExport(
                 file = outFile,
@@ -64,7 +65,7 @@ object GeoReportExporter {
 
     internal fun buildKmlString(title: String, photos: List<CapturedPhotoEntity>): String {
         val dateFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
-        val sb = StringBuilder()
+        val sb = StringBuilder(256 + photos.size * 420)
         sb.appendLine("""<?xml version="1.0" encoding="UTF-8"?>""")
         sb.appendLine("""<kml xmlns="http://www.opengis.net/kml/2.2">""")
         sb.appendLine("<Document>")
@@ -101,7 +102,7 @@ object GeoReportExporter {
 
     internal fun buildCsvString(photos: List<CapturedPhotoEntity>): String {
         val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-        val sb = StringBuilder()
+        val sb = StringBuilder(192 + photos.size * 220)
         sb.appendLine("FileName,MediaType,CapturedAt,Latitude,Longitude,AltitudeMeters,AccuracyMeters,PlusCode,UTM,MGRS,CompassAzimuth,Cardinal,Address,CityState,Country,Template,Note")
         photos.forEach { photo ->
             val lat = photo.latitude?.takeIf { it.isFinite() }

@@ -13,6 +13,7 @@ import androidx.exifinterface.media.ExifInterface
 import `in`.yourview.yvgpscam.data.model.CapturedPhotoEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -57,7 +58,7 @@ object CloudBackupMediaHelper {
             val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
                 ?: throw IllegalStateException("Unsupported photo format for backup")
             try {
-                val baos = ByteArrayOutputStream()
+                val baos = ByteArrayOutputStream(256 * 1024)
                 bmp.compress(Bitmap.CompressFormat.JPEG, 92, baos)
                 baos.toByteArray()
             } finally {
@@ -98,7 +99,10 @@ object CloudBackupMediaHelper {
                 var completed = false
                 try {
                     resolver.openOutputStream(inserted)?.use { out ->
-                        out.write(jpegBytes)
+                        BufferedOutputStream(out, 64 * 1024).use { bos ->
+                            bos.write(jpegBytes)
+                            bos.flush()
+                        }
                     } ?: throw IllegalStateException("Failed to write restored image")
 
                     applyRestoredExif(context, inserted, backup)
@@ -118,8 +122,9 @@ object CloudBackupMediaHelper {
                     mkdirs()
                 }
                 val outFile = File(dir, fileName)
-                FileOutputStream(outFile).use { fos ->
+                BufferedOutputStream(FileOutputStream(outFile), 64 * 1024).use { fos ->
                     fos.write(jpegBytes)
+                    fos.flush()
                 }
                 runCatching {
                     val exif = ExifInterface(outFile)

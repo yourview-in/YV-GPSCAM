@@ -12,6 +12,9 @@ import android.graphics.Typeface
 import android.util.LruCache
 import `in`.yourview.yvgpscam.data.model.MapStyle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
@@ -192,7 +195,7 @@ class MiniMapTileRenderer(
         return bmp
     }
 
-    private fun composeTilesForLocation(
+    private suspend fun composeTilesForLocation(
         lat: Double,
         lon: Double,
         zoom: Int,
@@ -220,31 +223,47 @@ class MiniMapTileRenderer(
         val minDy = if (top < 256) -1 else 0
         val maxDy = if (top + cropSize > 512) 1 else 0
 
+        val effectiveOffline = offlineOnly || !offlineMapRepository.isNetworkUsableForTiles()
+        val sharedProvider = createTileProvider(mapStyle = mapStyle, offlineOnly = effectiveOffline)
+
+        val coords = buildList {
+            for (dx in minDx..maxDx) {
+                for (dy in minDy..maxDy) {
+                    val tx = (centerTileX + dx).coerceIn(0, maxTileIndex)
+                    val ty = (centerTileY + dy).coerceIn(0, maxTileIndex)
+                    add(intArrayOf(dx, dy, tx, ty))
+                }
+            }
+        }
+
+        val fetchedTiles = coroutineScope {
+            coords.map { c ->
+                async(Dispatchers.IO) {
+                    val dx = c[0]
+                    val dy = c[1]
+                    val tx = c[2]
+                    val ty = c[3]
+                    val tileBitmap = loadSingleTile(zoom, tx, ty, mapStyle, effectiveOffline, sharedProvider)
+                    val overlayBitmap = if (tileBitmap != null && mapStyle == MapStyle.HYBRID) {
+                        loadHybridOverlayBitmap(zoom, tx, ty, allowNetwork = !effectiveOffline)
+                    } else null
+                    Triple(dx to dy, tileBitmap, overlayBitmap)
+                }
+            }.awaitAll()
+        }
+
         val gridBitmap = Bitmap.createBitmap(768, 768, Bitmap.Config.ARGB_8888)
         val gridCanvas = Canvas(gridBitmap)
         var loadedCount = 0
 
-        for (dx in minDx..maxDx) {
-            for (dy in minDy..maxDy) {
-                val tx = (centerTileX + dx).coerceIn(0, maxTileIndex)
-                val ty = (centerTileY + dy).coerceIn(0, maxTileIndex)
-                val effectiveOfflineTile = offlineOnly || !offlineMapRepository.isNetworkUsableForTiles()
-                val tileBitmap = loadSingleTile(zoom, tx, ty, mapStyle, effectiveOfflineTile)
-                if (tileBitmap != null) {
-                    loadedCount++
-                    val drawX = ((dx + 1) * 256).toFloat()
-                    val drawY = ((dy + 1) * 256).toFloat()
-                    gridCanvas.drawBitmap(tileBitmap, drawX, drawY, null)
-                    if (mapStyle == MapStyle.HYBRID) {
-                        loadHybridOverlayBitmap(
-                            z = zoom,
-                            x = tx,
-                            y = ty,
-                            allowNetwork = !effectiveOfflineTile
-                        )?.let { overlayBmp ->
-                            gridCanvas.drawBitmap(overlayBmp, drawX, drawY, null)
-                        }
-                    }
+        for ((offset, tileBitmap, overlayBitmap) in fetchedTiles) {
+            if (tileBitmap != null && !tileBitmap.isRecycled) {
+                loadedCount++
+                val drawX = ((offset.first + 1) * 256).toFloat()
+                val drawY = ((offset.second + 1) * 256).toFloat()
+                gridCanvas.drawBitmap(tileBitmap, drawX, drawY, null)
+                if (overlayBitmap != null && !overlayBitmap.isRecycled) {
+                    gridCanvas.drawBitmap(overlayBitmap, drawX, drawY, null)
                 }
             }
         }
@@ -265,12 +284,18 @@ class MiniMapTileRenderer(
         }
     }
 
-    private fun loadSingleTile(z: Int, x: Int, y: Int, mapStyle: MapStyle, offlineOnly: Boolean): Bitmap? {
+    private fun loadSingleTile(
+        z: Int,
+        x: Int,
+        y: Int,
+        mapStyle: MapStyle,
+        offlineOnly: Boolean,
+        tileProvider: DiskCachedMapTileProvider
+    ): Bitmap? {
         val key = "${mapStyle.name}/$z/$x/$y"
         tileMemoryCache.get(key)?.let { if (!it.isRecycled) return it }
 
         val fallbackKey = "FALLBACK/$key"
-        val tileProvider = createTileProvider(mapStyle = mapStyle, offlineOnly = offlineOnly)
         val outcome = tileProvider.loadTileBitmap(zoom = z, x = x, y = y, offlineOnly = offlineOnly)
             ?: return tileMemoryCache.get(fallbackKey)?.takeUnless { it.isRecycled }
 

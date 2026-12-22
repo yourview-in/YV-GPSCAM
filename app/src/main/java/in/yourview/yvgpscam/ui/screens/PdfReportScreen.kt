@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import `in`.yourview.yvgpscam.data.model.GpsTelemetry
 import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
@@ -389,7 +390,7 @@ fun PdfReportScreen(
                     }
                 }
             } else {
-                items(photos, key = { it.id }) { photo ->
+                items(photos, key = { it.id }, contentType = { "pdf_photo_row" }) { photo ->
                     val checked = selectedIds.contains(photo.id)
                     val dateStr = remember(photo.capturedAtMillis) {
                         SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(photo.capturedAtMillis))
@@ -415,8 +416,15 @@ fun PdfReportScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            val thumbReq = remember(photo.mediaUri) {
+                                ImageRequest.Builder(context)
+                                    .data(photo.mediaUri)
+                                    .size(160)
+                                    .crossfade(false)
+                                    .build()
+                            }
                             AsyncImage(
-                                model = photo.mediaUri,
+                                model = thumbReq,
                                 contentDescription = photo.displayName,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier

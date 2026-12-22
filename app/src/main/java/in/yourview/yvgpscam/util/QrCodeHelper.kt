@@ -15,6 +15,9 @@ import com.google.zxing.qrcode.QRCodeWriter
 object QrCodeHelper {
 
     private val qrCache = LruCache<String, Bitmap>(24)
+    private val encodeHints: Map<EncodeHintType, Any> = mapOf(EncodeHintType.MARGIN to 1)
+    private val decodeHints: Map<DecodeHintType, Any> = mapOf(DecodeHintType.TRY_HARDER to false)
+    private val qrReaderLocal = ThreadLocal.withInitial { QRCodeReader() }
 
     fun buildLocationQrUrl(latitude: Double?, longitude: Double?): String {
         return if (latitude != null && longitude != null) {
@@ -38,13 +41,12 @@ object QrCodeHelper {
         val safeContent = content.ifBlank { "https://maps.google.com/" }
         val safeSize = sizePx.coerceIn(64, 512)
         val bitmap = runCatching {
-            val hints = mapOf(EncodeHintType.MARGIN to 1)
             val bitMatrix = QRCodeWriter().encode(
                 safeContent,
                 BarcodeFormat.QR_CODE,
                 safeSize,
                 safeSize,
-                hints
+                encodeHints
             )
             val pixels = IntArray(safeSize * safeSize)
             for (y in 0 until safeSize) {
@@ -71,7 +73,8 @@ object QrCodeHelper {
         height: Int
     ): String? {
         if (width <= 0 || height <= 0 || yBytes.size < width * height) return null
-        return runCatching {
+        val reader = qrReaderLocal.get() ?: return null
+        return try {
             val source = PlanarYUVLuminanceSource(
                 yBytes,
                 width,
@@ -83,9 +86,11 @@ object QrCodeHelper {
                 false
             )
             val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
-            val reader = QRCodeReader()
-            val hints = mapOf(DecodeHintType.TRY_HARDER to false)
-            reader.decode(binaryBitmap, hints)?.text?.takeIf { it.isNotBlank() }
-        }.getOrNull()
+            reader.decode(binaryBitmap, decodeHints)?.text?.takeIf { it.isNotBlank() }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            reader.reset()
+        }
     }
 }

@@ -155,7 +155,7 @@ class DiskCachedMapTileProvider(
 
     private fun encodeBitmapAsPng(bitmap: Bitmap): ByteArray? {
         return runCatching {
-            val stream = ByteArrayOutputStream()
+            val stream = ByteArrayOutputStream(32 * 1024)
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
             stream.toByteArray()
         }.getOrNull()

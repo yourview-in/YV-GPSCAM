@@ -69,7 +69,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -109,6 +112,7 @@ import `in`.yourview.yvgpscam.R
 import `in`.yourview.yvgpscam.ads.AppAdManager
 import `in`.yourview.yvgpscam.data.model.AppThemeMode
 import `in`.yourview.yvgpscam.data.model.CoordinateFormat
+import `in`.yourview.yvgpscam.data.model.OutputFileSizePreset
 import `in`.yourview.yvgpscam.data.model.PhotoQualityLevel
 import `in`.yourview.yvgpscam.data.model.ScreenTapAction
 import `in`.yourview.yvgpscam.data.model.StampOrientationMode
@@ -136,6 +140,7 @@ private enum class SettingsChoiceDialog {
     LANGUAGE,
     THEME,
     PHOTO_QUALITY,
+    OUTPUT_FILE_SIZE,
     VIDEO_QUALITY,
     VOLUME_BUTTON,
     SCREEN_TAP,
@@ -280,6 +285,19 @@ fun SettingsScreen(
                         subtitle = config.photoQuality.displayName,
                         onClick = { activeDialog = SettingsChoiceDialog.PHOTO_QUALITY },
                         testTag = "settings_photo_quality_row"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    val sizeSubtitle = when (config.outputFileSizePreset) {
+                        OutputFileSizePreset.CUSTOM -> "Custom Cap • ≤ ${config.customMaxFileSizeKb} KB"
+                        OutputFileSizePreset.MAXIMUM_DETAIL -> "Maximum Detail • Full Size"
+                        else -> "${config.outputFileSizePreset.displayName} • ≤ ${config.outputFileSizePreset.targetMaxKb} KB"
+                    }
+                    SettingsNavigationRow(
+                        icon = Icons.Default.Storage,
+                        title = "Output File Size",
+                        subtitle = sizeSubtitle,
+                        onClick = { activeDialog = SettingsChoiceDialog.OUTPUT_FILE_SIZE },
+                        testTag = "settings_output_size_row"
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsNavigationRow(
@@ -834,6 +852,103 @@ fun SettingsScreen(
                     activeDialog = SettingsChoiceDialog.NONE
                 },
                 onDismiss = { activeDialog = SettingsChoiceDialog.NONE }
+            )
+        }
+
+        SettingsChoiceDialog.OUTPUT_FILE_SIZE -> {
+            var draftPreset by remember(config.outputFileSizePreset) { mutableStateOf(config.outputFileSizePreset) }
+            var draftKb by remember(config.customMaxFileSizeKb) { mutableStateOf(config.customMaxFileSizeKb.toFloat()) }
+            AlertDialog(
+                onDismissRequest = { activeDialog = SettingsChoiceDialog.NONE },
+                title = { Text("Output File Size", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Smart compression keeps stamps razor sharp while saving up to 70% storage.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutputFileSizePreset.entries.forEach { preset ->
+                            val isSelected = draftPreset == preset
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { draftPreset = preset }
+                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                                    .testTag("output_size_preset_${preset.name}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = { draftPreset = preset },
+                                    colors = RadioButtonDefaults.colors(selectedColor = ShutterGold)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = preset.displayName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = when (preset) {
+                                            OutputFileSizePreset.CUSTOM -> "Target ≤ ${draftKb.toInt()} KB"
+                                            OutputFileSizePreset.MAXIMUM_DETAIL -> "No file size cap (${preset.maxDimensionPx}px max)"
+                                            else -> "${preset.shortLabel} (${preset.maxDimensionPx}px max)"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        if (draftPreset == OutputFileSizePreset.CUSTOM) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Custom Limit: ${draftKb.toInt()} KB",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                color = TelemetryEmerald
+                            )
+                            Slider(
+                                value = draftKb,
+                                onValueChange = { draftKb = (it / 50f).toInt() * 50f },
+                                valueRange = 150f..2500f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = ShutterGold,
+                                    activeTrackColor = TelemetryEmerald
+                                ),
+                                modifier = Modifier.testTag("custom_size_kb_slider")
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.updateStampConfig {
+                                it.copy(
+                                    outputFileSizePreset = draftPreset,
+                                    customMaxFileSizeKb = draftKb.toInt().coerceIn(150, 2500)
+                                )
+                            }
+                            activeDialog = SettingsChoiceDialog.NONE
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ShutterGold,
+                            contentColor = Color(0xFF141619)
+                        )
+                    ) {
+                        Text("Apply", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { activeDialog = SettingsChoiceDialog.NONE }) {
+                        Text("Cancel")
+                    }
+                }
             )
         }
 

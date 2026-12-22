@@ -138,8 +138,9 @@ internal fun FieldGridStampCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (config.showMiniMap && miniMapBitmap != null && !miniMapBitmap.isRecycled) {
+                    val rememberedMiniMap = remember(miniMapBitmap) { miniMapBitmap.asImageBitmap() }
                     Image(
-                        bitmap = miniMapBitmap.asImageBitmap(),
+                        bitmap = rememberedMiniMap,
                         contentDescription = "Field grid mini-map",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -349,8 +350,9 @@ internal fun ConstructionLogStampCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (config.showMiniMap && miniMapBitmap != null && !miniMapBitmap.isRecycled) {
+                        val rememberedMiniMap = remember(miniMapBitmap) { miniMapBitmap.asImageBitmap() }
                         Image(
-                            bitmap = miniMapBitmap.asImageBitmap(),
+                            bitmap = rememberedMiniMap,
                             contentDescription = "Site inspection mini-map",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -657,8 +659,9 @@ internal fun WeatherStationStampCard(
                 }
 
                 if (config.showMiniMap && miniMapBitmap != null && !miniMapBitmap.isRecycled) {
+                    val rememberedMiniMap = remember(miniMapBitmap) { miniMapBitmap.asImageBitmap() }
                     Image(
-                        bitmap = miniMapBitmap.asImageBitmap(),
+                        bitmap = rememberedMiniMap,
                         contentDescription = "Weather mini-map",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -809,8 +812,9 @@ internal fun SplitGlassStampCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (config.showMiniMap && miniMapBitmap != null && !miniMapBitmap.isRecycled) {
+                            val rememberedMiniMap = remember(miniMapBitmap) { miniMapBitmap.asImageBitmap() }
                             Image(
-                                bitmap = miniMapBitmap.asImageBitmap(),
+                                bitmap = rememberedMiniMap,
                                 contentDescription = "Split glass mini-map",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -921,8 +925,9 @@ internal fun PostcardTravelStampCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (config.showMiniMap && miniMapBitmap != null && !miniMapBitmap.isRecycled) {
+                    val rememberedMiniMap = remember(miniMapBitmap) { miniMapBitmap.asImageBitmap() }
                     Image(
-                        bitmap = miniMapBitmap.asImageBitmap(),
+                        bitmap = rememberedMiniMap,
                         contentDescription = "Postcard mini-map",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

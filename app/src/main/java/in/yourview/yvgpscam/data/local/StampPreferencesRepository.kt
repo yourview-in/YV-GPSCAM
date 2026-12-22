@@ -16,6 +16,7 @@ import `in`.yourview.yvgpscam.data.model.CoordinateFormat
 import `in`.yourview.yvgpscam.data.model.DateTimeFormat
 import `in`.yourview.yvgpscam.data.model.FileNameField
 import `in`.yourview.yvgpscam.data.model.MapStyle
+import `in`.yourview.yvgpscam.data.model.OutputFileSizePreset
 import `in`.yourview.yvgpscam.data.model.PhotoQualityLevel
 import `in`.yourview.yvgpscam.data.model.ScreenTapAction
 import `in`.yourview.yvgpscam.data.model.StampAccentColor
@@ -30,6 +31,7 @@ import `in`.yourview.yvgpscam.data.model.UnitSystem
 import `in`.yourview.yvgpscam.data.model.VideoQualityLevel
 import `in`.yourview.yvgpscam.data.model.VolumeButtonAction
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 private val Context.stampDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -97,6 +99,8 @@ class StampPreferencesRepository(private val context: Context) {
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
         val PHOTO_QUALITY = stringPreferencesKey("photo_quality")
+        val OUTPUT_FILE_SIZE_PRESET = stringPreferencesKey("output_file_size_preset")
+        val CUSTOM_MAX_FILE_SIZE_KB = intPreferencesKey("custom_max_file_size_kb")
         val VIDEO_QUALITY = stringPreferencesKey("video_quality")
         val VOLUME_BUTTON_ACTION = stringPreferencesKey("volume_button_action")
         val SCREEN_TAP_ACTION = stringPreferencesKey("screen_tap_action")
@@ -189,6 +193,9 @@ class StampPreferencesRepository(private val context: Context) {
             ?: AppThemeMode.DARK,
         photoQuality = prefs[Keys.PHOTO_QUALITY]?.let { runCatching { PhotoQualityLevel.valueOf(it) }.getOrNull() }
             ?: PhotoQualityLevel.HIGH,
+        outputFileSizePreset = prefs[Keys.OUTPUT_FILE_SIZE_PRESET]?.let { runCatching { OutputFileSizePreset.valueOf(it) }.getOrNull() }
+            ?: OutputFileSizePreset.SMART_HQ_LOW_SIZE,
+        customMaxFileSizeKb = (prefs[Keys.CUSTOM_MAX_FILE_SIZE_KB] ?: 500).coerceIn(150, 2500),
         videoQuality = prefs[Keys.VIDEO_QUALITY]?.let { runCatching { VideoQualityLevel.valueOf(it) }.getOrNull() }
             ?: VideoQualityLevel.FHD_1080P,
         volumeButtonAction = prefs[Keys.VOLUME_BUTTON_ACTION]?.let { runCatching { VolumeButtonAction.valueOf(it) }.getOrNull() }
@@ -219,9 +226,9 @@ class StampPreferencesRepository(private val context: Context) {
         manualLocationsJson = prefs[Keys.MANUAL_LOCATIONS_JSON] ?: "[]"
     )
 
-    val stampConfig: Flow<StampConfig> = context.stampDataStore.data.map { prefs ->
-        readFromPreferences(prefs)
-    }
+    val stampConfig: Flow<StampConfig> = context.stampDataStore.data
+        .map { prefs -> readFromPreferences(prefs) }
+        .distinctUntilChanged()
 
     suspend fun updateConfig(transform: (StampConfig) -> StampConfig) {
         context.stampDataStore.edit { prefs ->
@@ -280,6 +287,8 @@ class StampPreferencesRepository(private val context: Context) {
             prefs[Keys.APP_LANGUAGE] = updated.appLanguage
             prefs[Keys.APP_THEME_MODE] = updated.appThemeMode.name
             prefs[Keys.PHOTO_QUALITY] = updated.photoQuality.name
+            prefs[Keys.OUTPUT_FILE_SIZE_PRESET] = updated.outputFileSizePreset.name
+            prefs[Keys.CUSTOM_MAX_FILE_SIZE_KB] = updated.customMaxFileSizeKb.coerceIn(150, 2500)
             prefs[Keys.VIDEO_QUALITY] = updated.videoQuality.name
             prefs[Keys.VOLUME_BUTTON_ACTION] = updated.volumeButtonAction.name
             prefs[Keys.SCREEN_TAP_ACTION] = updated.screenTapAction.name

@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import `in`.yourview.yvgpscam.data.model.CapturedPhotoEntity
 import `in`.yourview.yvgpscam.data.model.GpsTelemetry
 import `in`.yourview.yvgpscam.data.model.MapStyle
@@ -520,8 +521,16 @@ private fun SelectedMapPhotoCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val thumbCtx = LocalContext.current
+                val thumbReq = remember(photo.mediaUri) {
+                    ImageRequest.Builder(thumbCtx)
+                        .data(photo.mediaUri)
+                        .size(180)
+                        .crossfade(false)
+                        .build()
+                }
                 AsyncImage(
-                    model = photo.mediaUri,
+                    model = thumbReq,
                     contentDescription = photo.displayName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

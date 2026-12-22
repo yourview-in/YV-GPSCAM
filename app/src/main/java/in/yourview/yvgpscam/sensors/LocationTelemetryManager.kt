@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 class LocationTelemetryManager @JvmOverloads constructor(
@@ -78,8 +79,20 @@ class LocationTelemetryManager @JvmOverloads constructor(
         okhttp3.OkHttpClient.Builder()
             .connectTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
+            .connectionPool(okhttp3.ConnectionPool(4, 2, java.util.concurrent.TimeUnit.MINUTES))
             .build()
     }
+    private val cachedGeocoder: Geocoder? by lazy {
+        if (Geocoder.isPresent()) runCatching { Geocoder(context, Locale.getDefault()) }.getOrNull() else null
+    }
+    private val isGeocodingInFlight = AtomicBoolean(false)
+
+    @Volatile
+    private var inMemoryCachedGeoEntry: CachedGeoEntry? = null
+    @Volatile
+    private var inMemoryCachedGeoLoaded: Boolean = false
+    private var lastPersistedFixLocation: Location? = null
+    private var lastPersistedFixTimeMs: Long = 0L
 
     private var isLocationStarted = false
     private var bestCurrentLocation: Location? = null
@@ -349,7 +362,13 @@ class LocationTelemetryManager @JvmOverloads constructor(
             }
         }
         if (candidates.isNotEmpty()) {
-            candidates.forEach { loc -> handleNewLocation(loc) }
+            var bestCandidate: Location? = null
+            for (candidate in candidates) {
+                if (isBetterLocation(candidate, bestCandidate)) {
+                    bestCandidate = candidate
+                }
+            }
+            bestCandidate?.let { handleNewLocation(it) }
         } else if (bestCurrentLocation == null) {
             loadRecentPersistedLocationFallback()?.let { handleNewLocation(it) }
         }
@@ -614,33 +633,41 @@ class LocationTelemetryManager @JvmOverloads constructor(
     }
 
     private fun reverseGeocode(location: Location) {
-        if (!Geocoder.isPresent()) return
-        val geocoder = Geocoder(context, Locale.getDefault())
+        val geocoder = cachedGeocoder ?: return
+        if (!isGeocodingInFlight.compareAndSet(false, true)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching {
+            val started = runCatching {
                 geocoder.getFromLocation(
                     location.latitude,
                     location.longitude,
                     1,
                     object : Geocoder.GeocodeListener {
                         override fun onGeocode(addresses: MutableList<android.location.Address>) {
+                            isGeocodingInFlight.set(false)
                             addresses.firstOrNull()?.let { addr ->
                                 applyAddress(addr, location)
                             }
                         }
 
-                        override fun onError(errorMessage: String?) = Unit
+                        override fun onError(errorMessage: String?) {
+                            isGeocodingInFlight.set(false)
+                        }
                     }
                 )
-            }
+            }.isSuccess
+            if (!started) isGeocodingInFlight.set(false)
         } else {
             scope.launch {
-                runCatching {
-                    @Suppress("DEPRECATION")
-                    val addresses = geocoder.getFromLocation(location.latitude, location.longitude, 1)
-                    addresses?.firstOrNull()?.let { addr ->
-                        applyAddress(addr, location)
+                try {
+                    runCatching {
+                        @Suppress("DEPRECATION")
+                        val addresses = geocoder.getFromLocation(location.latitude, location.longitude, 1)
+                        addresses?.firstOrNull()?.let { addr ->
+                            applyAddress(addr, location)
+                        }
                     }
+                } finally {
+                    isGeocodingInFlight.set(false)
                 }
             }
         }
@@ -681,11 +708,27 @@ class LocationTelemetryManager @JvmOverloads constructor(
         val postalCode: String
     )
 
+    private data class CachedGeoEntry(
+        val latitude: Double,
+        val longitude: Double,
+        val address: CachedGeoAddress
+    )
+
     private fun persistLastValidCoordinates(loc: Location) {
+        val now = System.currentTimeMillis()
+        val prevLoc = lastPersistedFixLocation
+        if (prevLoc != null &&
+            (now - lastPersistedFixTimeMs) < PERSISTED_FIX_MIN_INTERVAL_MS &&
+            prevLoc.distanceTo(loc) < PERSISTED_FIX_MIN_DISPLACEMENT_METERS
+        ) {
+            return
+        }
+        lastPersistedFixLocation = loc
+        lastPersistedFixTimeMs = now
         val editor = addressCachePrefs.edit()
             .putString(KEY_LAST_FIX_LAT, loc.latitude.toString())
             .putString(KEY_LAST_FIX_LON, loc.longitude.toString())
-            .putLong(KEY_LAST_FIX_TIME, loc.time.takeIf { it > 0L } ?: System.currentTimeMillis())
+            .putLong(KEY_LAST_FIX_TIME, loc.time.takeIf { it > 0L } ?: now)
         if (loc.hasAltitude()) {
             editor.putString(KEY_LAST_FIX_ALT, loc.altitude.toString())
         }
@@ -718,6 +761,18 @@ class LocationTelemetryManager @JvmOverloads constructor(
         countryCode: String,
         postal: String
     ) {
+        inMemoryCachedGeoEntry = CachedGeoEntry(
+            latitude = loc.latitude,
+            longitude = loc.longitude,
+            address = CachedGeoAddress(
+                addressLine = street,
+                cityState = cityState,
+                country = country,
+                countryCode = countryCode,
+                postalCode = postal
+            )
+        )
+        inMemoryCachedGeoLoaded = true
         addressCachePrefs.edit()
             .putString(KEY_LAT, loc.latitude.toString())
             .putString(KEY_LON, loc.longitude.toString())
@@ -729,26 +784,45 @@ class LocationTelemetryManager @JvmOverloads constructor(
             .apply()
     }
 
-    private fun loadCachedAddressNear(loc: Location): CachedGeoAddress? {
-        val lat = addressCachePrefs.getString(KEY_LAT, null)?.toDoubleOrNull() ?: return null
-        val lon = addressCachePrefs.getString(KEY_LON, null)?.toDoubleOrNull() ?: return null
-        val cachedLoc = Location("cache").apply {
-            latitude = lat
-            longitude = lon
+    private fun getOrLoadCachedGeoEntry(): CachedGeoEntry? {
+        if (inMemoryCachedGeoLoaded) return inMemoryCachedGeoEntry
+        val lat = addressCachePrefs.getString(KEY_LAT, null)?.toDoubleOrNull()
+        val lon = addressCachePrefs.getString(KEY_LON, null)?.toDoubleOrNull()
+        val entry = if (lat != null && lon != null) {
+            val street = addressCachePrefs.getString(KEY_STREET, "").orEmpty()
+            val city = addressCachePrefs.getString(KEY_CITY, "").orEmpty()
+            val country = addressCachePrefs.getString(KEY_COUNTRY, "").orEmpty()
+            val code = addressCachePrefs.getString(KEY_CODE, "").orEmpty()
+            val postal = addressCachePrefs.getString(KEY_POSTAL, "").orEmpty()
+            if (street.isBlank() && city.isBlank() && country.isBlank()) {
+                null
+            } else {
+                CachedGeoEntry(lat, lon, CachedGeoAddress(street, city, country, code, postal))
+            }
+        } else {
+            null
         }
-        val distanceMeters = cachedLoc.distanceTo(loc)
+        inMemoryCachedGeoEntry = entry
+        inMemoryCachedGeoLoaded = true
+        return entry
+    }
+
+    private fun loadCachedAddressNear(loc: Location): CachedGeoAddress? {
+        val entry = getOrLoadCachedGeoEntry() ?: return null
+        val distResult = FloatArray(1)
+        Location.distanceBetween(entry.latitude, entry.longitude, loc.latitude, loc.longitude, distResult)
+        val distanceMeters = distResult[0]
         if (distanceMeters > OFFLINE_REGION_REUSE_METERS) return null
         val withinStreetRadius = distanceMeters <= OFFLINE_ADDRESS_REUSE_METERS
-        val street = if (withinStreetRadius) addressCachePrefs.getString(KEY_STREET, "").orEmpty() else ""
-        val city = addressCachePrefs.getString(KEY_CITY, "").orEmpty()
-        val country = addressCachePrefs.getString(KEY_COUNTRY, "").orEmpty()
-        val postal = if (withinStreetRadius) addressCachePrefs.getString(KEY_POSTAL, "").orEmpty() else ""
-        if (street.isBlank() && city.isBlank() && country.isBlank()) return null
+        val addr = entry.address
+        val street = if (withinStreetRadius) addr.addressLine else ""
+        val postal = if (withinStreetRadius) addr.postalCode else ""
+        if (street.isBlank() && addr.cityState.isBlank() && addr.country.isBlank()) return null
         return CachedGeoAddress(
             addressLine = street,
-            cityState = city,
-            country = country,
-            countryCode = addressCachePrefs.getString(KEY_CODE, "").orEmpty(),
+            cityState = addr.cityState,
+            country = addr.country,
+            countryCode = addr.countryCode,
             postalCode = postal
         )
     }
@@ -780,6 +854,8 @@ class LocationTelemetryManager @JvmOverloads constructor(
         private const val KEY_LAST_FIX_ALT = "last_fix_alt"
         private const val KEY_LAST_FIX_TIME = "last_fix_time"
         private const val PERSISTED_FIX_MAX_AGE_MS = 60 * 60 * 1000L
+        private const val PERSISTED_FIX_MIN_INTERVAL_MS = 15_000L
+        private const val PERSISTED_FIX_MIN_DISPLACEMENT_METERS = 25f
         private const val OFFLINE_ADDRESS_REUSE_METERS = 300f
         private const val OFFLINE_REGION_REUSE_METERS = 5000f
         private const val TWO_MINUTES_MS = 120_000L
