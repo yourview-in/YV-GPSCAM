@@ -38,30 +38,26 @@ data class AdSessionStats(
 }
 
 /**
- * Centralized Google AdMob coordinator for YVGPSCAM.
+ * Centralized Google AdMob coordinator for YVGPSCAM (Play Store production build).
  *
  * Implements Google Mobile Ads SDK Banner + Interstitial integration with:
- * - Official Google AdMob Test IDs (toggleable in Settings) so test ads fill reliably on
- *   emulators and real phones before Play Store publication, plus preserved production IDs.
+ * - Production AdMob IDs exclusively:
+ *   - Banner Ad - GPS: ca-app-pub-3553150965996503/6417610129 (Google optimised refresh)
+ *   - Interstitial Ad - GPS: ca-app-pub-3553150965996503/4912956760
  * - Live verified impression/load counters driven strictly by AdMob SDK callbacks
- *   (`onAdLoaded` / `onAdImpression`) so only real AdMob-compliant impressions are counted.
+ *   (`onAdLoaded` / `onAdImpression`).
  * - Dedicated docked full-width banners below controls on every screen (never overlapping UI).
- * - Interstitial ads on natural screen transitions with calm pacing (60s cold-start grace,
- *   4-minute cooldown, 3 transitions) plus an instant "Show Test Interstitial" trigger in Settings.
+ * - Calm app-side interstitial pacing (60s cold-start grace, 4-minute cooldown, 3 transitions)
+ *   for Google Play Better Ads compliance while AdMob unit frequency capping is disabled.
  */
 object AppAdManager {
-    // Production AdMob IDs (preserved for Play Store release)
+    // Production AdMob IDs (Play Store release)
     const val ADMOB_APP_ID = "ca-app-pub-3553150965996503~9893820703"
     const val BANNER_AD_UNIT_ID = "ca-app-pub-3553150965996503/6417610129"
     const val INTERSTITIAL_AD_UNIT_ID = "ca-app-pub-3553150965996503/4912956760"
     const val SKIPPABLE_FULLSCREEN_AD_UNIT_ID = INTERSTITIAL_AD_UNIT_ID
 
-    // Official Google AdMob Test IDs (Android)
-    const val TEST_ADMOB_APP_ID = "ca-app-pub-3940256099942544~3347511713"
-    const val TEST_BANNER_AD_UNIT_ID = "ca-app-pub-3940256099942544/6300978111"
-    const val TEST_INTERSTITIAL_AD_UNIT_ID = "ca-app-pub-3940256099942544/1033173712"
-
-    // Reduced-frequency pacing constants (calmer than typical map/utility apps)
+    // Reduced-frequency app-side pacing constants (Google Play Better Ads compliance)
     const val COLD_START_GRACE_MS = 60_000L
     const val MIN_FULLSCREEN_AD_INTERVAL_MS = 240_000L // 4 minutes minimum between interstitials
     const val MIN_TRANSITIONS_BEFORE_AD = 3
@@ -81,28 +77,12 @@ object AppAdManager {
     private val _sdkReady = MutableStateFlow(false)
     val sdkReady: StateFlow<Boolean> = _sdkReady.asStateFlow()
 
-    private val _useTestAds = MutableStateFlow(true)
-    val useTestAds: StateFlow<Boolean> = _useTestAds.asStateFlow()
-
     private val _stats = MutableStateFlow(AdSessionStats())
     val stats: StateFlow<AdSessionStats> = _stats.asStateFlow()
 
-    fun activeBannerAdUnitId(testMode: Boolean = _useTestAds.value): String =
-        if (testMode) TEST_BANNER_AD_UNIT_ID else BANNER_AD_UNIT_ID
+    fun activeBannerAdUnitId(): String = BANNER_AD_UNIT_ID
 
-    fun activeInterstitialAdUnitId(testMode: Boolean = _useTestAds.value): String =
-        if (testMode) TEST_INTERSTITIAL_AD_UNIT_ID else INTERSTITIAL_AD_UNIT_ID
-
-    fun setUseTestAds(enabled: Boolean, context: Context? = null) {
-        val changed = _useTestAds.value != enabled
-        _useTestAds.value = enabled
-        if (changed) {
-            cachedInterstitial = null
-            cachedInterstitialUnitId = null
-            isLoadingFullscreen = false
-            context?.applicationContext?.let { preloadFullscreenAd(it) }
-        }
-    }
+    fun activeInterstitialAdUnitId(): String = INTERSTITIAL_AD_UNIT_ID
 
     fun recordBannerLoaded() {
         _stats.update { it.copy(bannerLoads = it.bannerLoads + 1) }
@@ -151,7 +131,6 @@ object AppAdManager {
     internal fun resetStateForTests(startTimeMs: Long = 0L) {
         initialized.set(false)
         _sdkReady.value = false
-        _useTestAds.value = true
         _stats.value = AdSessionStats()
         appStartElapsedMs = startTimeMs
         lastFullscreenShownMs = 0L
@@ -281,40 +260,6 @@ object AppAdManager {
             isShowingFullscreen = false
         }
         return shown
-    }
-
-    /**
-     * Immediately displays a preloaded interstitial ad (or loads and presents one) for
-     * explicit testing from Settings -> Ads & Diagnostics.
-     */
-    fun showInterstitialNowForPreview(
-        activity: Activity?,
-        onStatus: (String) -> Unit
-    ) {
-        if (activity == null || activity.isFinishing || activity.isDestroyed) {
-            onStatus("Activity unavailable for interstitial preview.")
-            return
-        }
-        val appContext = activity.applicationContext
-        initialize(appContext)
-        val cached = cachedInterstitial
-        val targetUnitId = activeInterstitialAdUnitId()
-        if (cached != null && cachedInterstitialUnitId == targetUnitId) {
-            val ok = presentInterstitial(activity, cached, SystemClock.elapsedRealtime())
-            onStatus(if (ok) "Showing interstitial ad." else "Unable to show interstitial right now.")
-            return
-        }
-        onStatus("Loading interstitial ad…")
-        preloadFullscreenAd(appContext) { ready ->
-            if (ready) {
-                val loaded = cachedInterstitial
-                if (loaded != null && !activity.isFinishing && !activity.isDestroyed) {
-                    presentInterstitial(activity, loaded, SystemClock.elapsedRealtime())
-                }
-            } else {
-                onStatus("Interstitial unavailable right now. Check connection and try again.")
-            }
-        }
     }
 
     fun recordTransitionAndMaybeShow(

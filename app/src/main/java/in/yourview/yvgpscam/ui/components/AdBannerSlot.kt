@@ -50,8 +50,6 @@ object AdSlotConfig {
     const val ADMOB_APP_ID = AppAdManager.ADMOB_APP_ID
     const val BANNER_AD_UNIT_ID = AppAdManager.BANNER_AD_UNIT_ID
     const val INTERSTITIAL_AD_UNIT_ID = AppAdManager.INTERSTITIAL_AD_UNIT_ID
-    const val TEST_BANNER_AD_UNIT_ID = AppAdManager.TEST_BANNER_AD_UNIT_ID
-    const val TEST_INTERSTITIAL_AD_UNIT_ID = AppAdManager.TEST_INTERSTITIAL_AD_UNIT_ID
 }
 
 internal fun resolveFallbackBannerHeightDp(widthDp: Int): Dp = when {
@@ -81,8 +79,7 @@ fun AdBannerSlot(
     val isInspectionMode = LocalInspectionMode.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isAdsSdkReady by AppAdManager.sdkReady.collectAsStateWithLifecycle()
-    val useTestAds by AppAdManager.useTestAds.collectAsStateWithLifecycle()
-    val activeBannerUnitId = AppAdManager.activeBannerAdUnitId(useTestAds)
+    val activeBannerUnitId = AppAdManager.activeBannerAdUnitId()
 
     val containerBg = if (darkSurface) {
         Color(0xFF0A0D12)
@@ -213,7 +210,7 @@ fun AdBannerSlot(
                     }
                 } else if (isInspectionMode) {
                     Text(
-                        text = if (useTestAds) "AdMob Test Banner" else "AdMob Banner",
+                        text = "AdMob Banner",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.sp,
                         color = subtleTextColor

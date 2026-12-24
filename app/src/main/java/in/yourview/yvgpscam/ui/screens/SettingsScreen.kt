@@ -49,7 +49,6 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.ScreenRotation
@@ -109,7 +108,6 @@ import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.ui.graphics.luminance
 import `in`.yourview.yvgpscam.BuildConfig
 import `in`.yourview.yvgpscam.R
-import `in`.yourview.yvgpscam.ads.AppAdManager
 import `in`.yourview.yvgpscam.data.model.AppThemeMode
 import `in`.yourview.yvgpscam.data.model.CoordinateFormat
 import `in`.yourview.yvgpscam.data.model.OutputFileSizePreset
@@ -177,7 +175,6 @@ fun SettingsScreen(
     val context = LocalContext.current
     val installedBuild = remember(context) { AppUpdateCoordinator.resolveInstalledBuildInfo(context) }
     val config by viewModel.stampConfig.collectAsStateWithLifecycle()
-    val adStats by AppAdManager.stats.collectAsStateWithLifecycle()
     var activeDialog by remember { mutableStateOf(SettingsChoiceDialog.NONE) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -548,129 +545,30 @@ fun SettingsScreen(
                 }
             }
 
-            // ADS & DIAGNOSTICS
+            // ADVERTISING (Play-compliant disclosure & privacy controls; keeps HELP & SUPPORT at index 6)
             item {
-                val activeBannerId = AppAdManager.activeBannerAdUnitId(config.useTestAds)
-                val activeInterstitialId = AppAdManager.activeInterstitialAdUnitId(config.useTestAds)
-                SettingsSectionHeader("ADS & DIAGNOSTICS")
+                SettingsSectionHeader("ADVERTISING")
                 SettingsCardContainer {
-                    SettingsSwitchRow(
+                    SettingsNavigationRow(
                         icon = Icons.Default.AdsClick,
-                        title = "Google Test Ads Mode",
-                        subtitle = if (config.useTestAds) {
-                            "Using official Google test IDs for reliable preview & testing"
-                        } else {
-                            "Using live production AdMob IDs"
-                        },
-                        checked = config.useTestAds,
-                        onCheckedChange = { enabled ->
-                            viewModel.updateStampConfig { it.copy(useTestAds = enabled) }
-                            AppAdManager.setUseTestAds(enabled, context)
-                        },
-                        testTag = "settings_test_ads_switch"
+                        title = "Google AdMob Ads",
+                        subtitle = "Live banner and paced interstitial ads support YVGPSCAM",
+                        onClick = { activeDialog = SettingsChoiceDialog.PRIVACY_POLICY },
+                        testTag = "settings_ads_info_row"
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Banner ID: ${activeBannerId.substringAfterLast('/')}\nInterstitial ID: ${activeInterstitialId.substringAfterLast('/')}",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 16.sp
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = "${adStats.bannerImpressions}",
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        color = TelemetryEmerald,
-                                        fontSize = 15.sp
-                                    )
-                                    Text("Banner Impr", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
+                    SettingsNavigationRow(
+                        icon = Icons.Default.PrivacyTip,
+                        title = "Ad Privacy & Advertising ID",
+                        subtitle = "Manage or reset your Advertising ID in Android Settings",
+                        onClick = {
+                            val privacyIntent = android.content.Intent(android.provider.Settings.ACTION_PRIVACY_SETTINGS)
+                            runCatching { context.startActivity(privacyIntent) }.onFailure {
+                                activeDialog = SettingsChoiceDialog.PRIVACY_POLICY
                             }
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = "${adStats.interstitialImpressions}",
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        color = ShutterGold,
-                                        fontSize = 15.sp
-                                    )
-                                    Text("Interstitial", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = "${adStats.totalImpressions}",
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontSize = 15.sp
-                                    )
-                                    Text("Total Impr", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                        Text(
-                            text = "Loads: ${adStats.bannerLoads} banner, ${adStats.interstitialLoads} interstitial • Full-width banners remain docked below controls on every screen.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp
-                        )
-                        Button(
-                            onClick = {
-                                AppAdManager.showInterstitialNowForPreview(context.findActivity()) { message ->
-                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = ShutterGold,
-                                contentColor = Color(0xFF141619)
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("settings_show_interstitial_button")
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Test Interstitial", fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-                    }
+                        },
+                        testTag = "settings_ad_privacy_row"
+                    )
                 }
             }
 

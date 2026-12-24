@@ -83,7 +83,7 @@ fun PrivacyPolicyDialog(
                 "• You may disconnect your account or delete Drive backups at any time from the Drive tab.",
             "7. Advertising (Google AdMob)" to
                 "• To keep GPS Camera ($APP_TAG) accessible, non-intrusive anchored adaptive banner ads and calm, reduced-frequency interstitial ads are served through Google AdMob.\n" +
-                "• Google AdMob may process your device advertising ID, coarse IP/network signals, and ad interaction metrics in accordance with Google's advertising privacy policies. Banner placement automatically reserves dedicated space and never blocks camera controls.",
+                "• Google AdMob may process your device advertising ID, coarse IP/network signals, and ad interaction metrics in accordance with Google's advertising privacy policies. Banner placement automatically reserves dedicated space and never blocks camera controls. You can reset or limit your Advertising ID anytime from Android Settings → Privacy / Google → Ads.",
             "8. Notifications & App Updates" to
                 "• Notification permission (POST_NOTIFICATIONS on Android 13+) is optional and used only for new version alerts if enabled in Settings.",
             "9. Your Rights & Contact" to

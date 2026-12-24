@@ -120,7 +120,6 @@ class StampPreferencesRepository(private val context: Context) {
         val SHUTTER_SOUND_ENABLED = booleanPreferencesKey("shutter_sound_enabled")
         val SHOW_HASHTAGS = booleanPreferencesKey("show_hashtags")
         val HASHTAGS = stringPreferencesKey("hashtags")
-        val USE_TEST_ADS = booleanPreferencesKey("use_test_ads")
 
         // Manual Location Override
         val USE_MANUAL_LOCATION = booleanPreferencesKey("use_manual_location")
@@ -220,7 +219,6 @@ class StampPreferencesRepository(private val context: Context) {
         shutterSoundEnabled = prefs[Keys.SHUTTER_SOUND_ENABLED] ?: true,
         showHashtags = prefs[Keys.SHOW_HASHTAGS] ?: false,
         hashtags = prefs[Keys.HASHTAGS] ?: "",
-        useTestAds = prefs[Keys.USE_TEST_ADS] ?: true,
         useManualLocation = prefs[Keys.USE_MANUAL_LOCATION] ?: false,
         selectedManualLocationId = prefs[Keys.SELECTED_MANUAL_LOC_ID]?.takeIf { it.isNotBlank() },
         manualLocationsJson = prefs[Keys.MANUAL_LOCATIONS_JSON] ?: "[]"
@@ -308,7 +306,6 @@ class StampPreferencesRepository(private val context: Context) {
             prefs[Keys.SHUTTER_SOUND_ENABLED] = updated.shutterSoundEnabled
             prefs[Keys.SHOW_HASHTAGS] = updated.showHashtags
             prefs[Keys.HASHTAGS] = updated.hashtags
-            prefs[Keys.USE_TEST_ADS] = updated.useTestAds
             prefs[Keys.USE_MANUAL_LOCATION] = updated.useManualLocation
             prefs[Keys.SELECTED_MANUAL_LOC_ID] = updated.selectedManualLocationId.orEmpty()
             prefs[Keys.MANUAL_LOCATIONS_JSON] = updated.manualLocationsJson

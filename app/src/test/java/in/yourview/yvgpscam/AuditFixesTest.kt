@@ -651,6 +651,10 @@ class AuditFixesTest {
         prohibitedPermissions.forEach { perm ->
             assertFalse("Prohibited Play permission declared: $perm", perm in requested)
         }
+        assertTrue(
+            "Expected AD_ID permission declaration for AdMob Play compliance",
+            "com.google.android.gms.permission.AD_ID" in requested
+        )
 
         // 3. AppUpdateCoordinator schedules periodic update checks without throwing on minSdk 24
         val coordinator = `in`.yourview.yvgpscam.util.AppUpdateCoordinator(context)
@@ -1000,17 +1004,12 @@ class AuditFixesTest {
     }
 
     @Test
-    fun `AppAdManager supports official test IDs, impression counters, and full-width banner rendering`() {
+    fun `AppAdManager uses live production Banner and Interstitial IDs exclusively and renders full-width banner`() {
         val manager = `in`.yourview.yvgpscam.ads.AppAdManager
         manager.resetStateForTests()
 
-        // Default is Google test IDs so real devices & emulators fill reliably pre-launch
-        assertTrue(manager.useTestAds.value)
-        assertEquals("ca-app-pub-3940256099942544/6300978111", manager.activeBannerAdUnitId())
-        assertEquals("ca-app-pub-3940256099942544/1033173712", manager.activeInterstitialAdUnitId())
-
-        // Switching to production preserves exact live unit IDs
-        manager.setUseTestAds(false)
+        // Published Play Store build must ALWAYS serve production AdMob IDs
+        assertEquals("ca-app-pub-3553150965996503~9893820703", manager.ADMOB_APP_ID)
         assertEquals("ca-app-pub-3553150965996503/6417610129", manager.activeBannerAdUnitId())
         assertEquals("ca-app-pub-3553150965996503/4912956760", manager.activeInterstitialAdUnitId())
 

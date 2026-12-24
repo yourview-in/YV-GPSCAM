@@ -282,7 +282,6 @@ data class StampConfig(
     val shutterSoundEnabled: Boolean = true,
     val showHashtags: Boolean = false,
     val hashtags: String = "",
-    val useTestAds: Boolean = true,
     // Manual Location Overrides
     val useManualLocation: Boolean = false,
     val selectedManualLocationId: String? = null,
