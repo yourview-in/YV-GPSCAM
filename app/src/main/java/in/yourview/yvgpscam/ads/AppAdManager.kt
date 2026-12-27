@@ -31,7 +31,8 @@ data class AdSessionStats(
     val bannerFailures: Int = 0,
     val interstitialLoads: Int = 0,
     val interstitialImpressions: Int = 0,
-    val interstitialFailures: Int = 0
+    val interstitialFailures: Int = 0,
+    val lastBannerError: String? = null
 ) {
     val totalImpressions: Int
         get() = bannerImpressions + interstitialImpressions
@@ -85,15 +86,15 @@ object AppAdManager {
     fun activeInterstitialAdUnitId(): String = INTERSTITIAL_AD_UNIT_ID
 
     fun recordBannerLoaded() {
-        _stats.update { it.copy(bannerLoads = it.bannerLoads + 1) }
+        _stats.update { it.copy(bannerLoads = it.bannerLoads + 1, lastBannerError = null) }
     }
 
     fun recordBannerImpression() {
         _stats.update { it.copy(bannerImpressions = it.bannerImpressions + 1) }
     }
 
-    fun recordBannerFailure() {
-        _stats.update { it.copy(bannerFailures = it.bannerFailures + 1) }
+    fun recordBannerFailure(reason: String? = null) {
+        _stats.update { it.copy(bannerFailures = it.bannerFailures + 1, lastBannerError = reason) }
     }
 
     fun initialize(context: Context, nowMs: Long = SystemClock.elapsedRealtime()) {
@@ -116,6 +117,8 @@ object AppAdManager {
                         preloadFullscreenAd(appContext)
                     }
                 }
+            }.onFailure { err ->
+                Log.e("AppAdManager", "MobileAds.initialize failed", err)
             }.isSuccess
             if (!started) {
                 _sdkReady.value = true
@@ -215,6 +218,8 @@ object AppAdManager {
                     }
                 }
             )
+        }.onFailure { err ->
+            Log.e("AppAdManager", "InterstitialAd.load threw for $targetUnitId", err)
         }.isSuccess
 
         if (!started) {
@@ -250,14 +255,19 @@ object AppAdManager {
             override fun onAdFailedToShowFullScreenContent(adError: AdError) {
                 isShowingFullscreen = false
                 _stats.update { it.copy(interstitialFailures = it.interstitialFailures + 1) }
+                Log.w("AppAdManager", "Interstitial show failed code=${adError.code}: ${adError.message}")
                 preloadFullscreenAd(appContext)
             }
         }
         val shown = runCatching {
             interstitial.show(activity)
+        }.onFailure { err ->
+            Log.e("AppAdManager", "interstitial.show threw", err)
         }.isSuccess
         if (!shown) {
             isShowingFullscreen = false
+            _stats.update { it.copy(interstitialFailures = it.interstitialFailures + 1) }
+            preloadFullscreenAd(appContext)
         }
         return shown
     }

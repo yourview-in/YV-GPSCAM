@@ -8,10 +8,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,6 +44,9 @@ import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.LoadAdError
 import `in`.yourview.yvgpscam.ads.AppAdManager
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.ceil
+import kotlin.math.floor
 
 object AdSlotConfig {
     const val AD_SLOT_ENABLED = true
@@ -56,6 +59,13 @@ internal fun resolveFallbackBannerHeightDp(widthDp: Int): Dp = when {
     widthDp >= 728 -> 90.dp
     widthDp >= 468 -> 60.dp
     else -> 50.dp
+}
+
+private fun isRetryableBannerError(errorCode: Int): Boolean = when (errorCode) {
+    AdRequest.ERROR_CODE_INTERNAL_ERROR,
+    AdRequest.ERROR_CODE_NETWORK_ERROR,
+    AdRequest.ERROR_CODE_NO_FILL -> true
+    else -> false
 }
 
 /**
@@ -104,22 +114,28 @@ fun AdBannerSlot(
             .background(containerBg)
             .testTag("ad_banner_slot_$placementId")
     ) {
-        val availableWidthDp = maxWidth.value.toInt().coerceAtLeast(320)
-        val adaptiveSize = remember(hostContext, availableWidthDp, isInspectionMode) {
-            if (isInspectionMode) {
+        val rawWidthDp = floor(maxWidth.value.toDouble()).toInt()
+        val hasValidWidth = rawWidthDp >= 200
+        // Round down to 8dp buckets so minor rounding/insets jitter never destroys a loading AdView
+        // and the requested AdSize width never exceeds the measured container width.
+        val widthBucketDp = (rawWidthDp / 8) * 8
+        val adaptiveSize = remember(hostContext, widthBucketDp, hasValidWidth, isInspectionMode) {
+            if (isInspectionMode || !hasValidWidth) {
                 null
             } else {
                 runCatching {
-                    AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(hostContext, availableWidthDp)
+                    AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(hostContext, widthBucketDp)
+                }.onFailure { err ->
+                    Log.e("AdBannerSlot", "Failed to compute adaptive size for $widthBucketDp dp", err)
                 }.getOrNull()
             }
         }
-        val measuredHeightDp = remember(adaptiveSize, hostContext, density, availableWidthDp) {
+        val measuredHeightDp = remember(adaptiveSize, hostContext, density, widthBucketDp) {
             val px = runCatching { adaptiveSize?.getHeightInPixels(hostContext) ?: 0 }.getOrDefault(0)
             if (px > 0) {
-                with(density) { px.toDp() }.coerceIn(50.dp, 90.dp)
+                with(density) { ceil(px.toDouble()).toInt().toDp() }.coerceAtLeast(50.dp)
             } else {
-                resolveFallbackBannerHeightDp(availableWidthDp)
+                resolveFallbackBannerHeightDp(widthBucketDp)
             }
         }
 
@@ -128,17 +144,17 @@ fun AdBannerSlot(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(measuredHeightDp),
+                    .heightIn(min = measuredHeightDp),
                 contentAlignment = Alignment.Center
             ) {
                 if (!isInspectionMode && adaptiveSize != null && isAdsSdkReady) {
-                    key(placementId, availableWidthDp, activeBannerUnitId) {
+                    key(placementId, widthBucketDp, activeBannerUnitId) {
                         var adViewRef by remember { mutableStateOf<AdView?>(null) }
-                        var disposed by remember { mutableStateOf(false) }
+                        val isDisposed = remember { AtomicBoolean(false) }
                         val retryHandler = remember { Handler(Looper.getMainLooper()) }
 
                         DisposableEffect(lifecycleOwner) {
-                            disposed = false
+                            isDisposed.set(false)
                             val observer = LifecycleEventObserver { _, event ->
                                 when (event) {
                                     Lifecycle.Event.ON_RESUME -> runCatching { adViewRef?.resume() }
@@ -148,7 +164,7 @@ fun AdBannerSlot(
                             }
                             lifecycleOwner.lifecycle.addObserver(observer)
                             onDispose {
-                                disposed = true
+                                isDisposed.set(true)
                                 retryHandler.removeCallbacksAndMessages(null)
                                 lifecycleOwner.lifecycle.removeObserver(observer)
                                 runCatching { adViewRef?.pause() }
@@ -164,13 +180,14 @@ fun AdBannerSlot(
                                     var retryAttempts = 0
                                     AdView(viewContext).apply {
                                         layoutParams = ViewGroup.LayoutParams(
-                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.WRAP_CONTENT,
                                             ViewGroup.LayoutParams.WRAP_CONTENT
                                         )
                                         setAdSize(adaptiveSize)
                                         adUnitId = activeBannerUnitId
                                         adListener = object : AdListener() {
                                             override fun onAdLoaded() {
+                                                Log.d("AdBannerSlot", "Banner loaded ($placementId, $widthBucketDp dp)")
                                                 AppAdManager.recordBannerLoaded()
                                             }
 
@@ -179,18 +196,25 @@ fun AdBannerSlot(
                                             }
 
                                             override fun onAdFailedToLoad(error: LoadAdError) {
-                                                AppAdManager.recordBannerFailure()
+                                                val detail = "code=${error.code} (${error.domain}): ${error.message}"
+                                                AppAdManager.recordBannerFailure(detail)
                                                 Log.w(
                                                     "AdBannerSlot",
-                                                    "Banner ($placementId, $activeBannerUnitId) load failed code=${error.code}: ${error.message}"
+                                                    "Banner ($placementId, $activeBannerUnitId, ${widthBucketDp}dp) failed $detail"
                                                 )
-                                                if (!disposed && retryAttempts < 3) {
+                                                if (
+                                                    !isDisposed.get() &&
+                                                    isRetryableBannerError(error.code) &&
+                                                    retryAttempts < 2
+                                                ) {
                                                     retryAttempts += 1
-                                                    val delayMs = retryAttempts * 15_000L
+                                                    val delayMs = retryAttempts * 30_000L
                                                     retryHandler.postDelayed({
-                                                        if (!disposed && adViewRef === this@apply) {
+                                                        if (!isDisposed.get() && adViewRef === this@apply) {
                                                             runCatching {
                                                                 loadAd(AdRequest.Builder().build())
+                                                            }.onFailure { retryErr ->
+                                                                Log.e("AdBannerSlot", "Banner retry failed ($placementId)", retryErr)
                                                             }
                                                         }
                                                     }, delayMs)
@@ -201,11 +225,15 @@ fun AdBannerSlot(
                                     }.also { created ->
                                         adViewRef = created
                                     }
-                                }.getOrElse {
+                                }.getOrElse { err ->
+                                    Log.e("AdBannerSlot", "Failed to create AdView ($placementId, $activeBannerUnitId)", err)
+                                    AppAdManager.recordBannerFailure(err.message ?: err.javaClass.simpleName)
                                     android.view.View(viewContext)
                                 }
                             },
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .wrapContentHeight()
                         )
                     }
                 } else if (isInspectionMode) {
