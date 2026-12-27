@@ -2,12 +2,19 @@ package `in`.yourview.yvgpscam.ads
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import com.google.android.gms.ads.AdError
+import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.FullScreenContentCallback
 import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
@@ -23,7 +30,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+
+enum class BannerLoadState {
+    IDLE,
+    LOADING,
+    LOADED,
+    RETRYING,
+    OFFLINE
+}
 
 data class AdSessionStats(
     val bannerLoads: Int = 0,
@@ -41,17 +58,23 @@ data class AdSessionStats(
 /**
  * Centralized Google AdMob coordinator for YVGPSCAM (Play Store production build).
  *
- * Implements Google Mobile Ads SDK Banner + Interstitial integration with:
+ * Key architecture highlights:
  * - Production AdMob IDs exclusively:
  *   - Banner Ad - GPS: ca-app-pub-3553150965996503/6417610129 (Google optimised refresh)
  *   - Interstitial Ad - GPS: ca-app-pub-3553150965996503/4912956760
- * - Live verified impression/load counters driven strictly by AdMob SDK callbacks
- *   (`onAdLoaded` / `onAdImpression`).
- * - Dedicated docked full-width banners below controls on every screen (never overlapping UI).
+ * - Shared warm Banner AdView pool: eliminates blank gaps and WebView recreation jank
+ *   when switching between Camera, Gallery, Templates, Offline Maps, Drive, and Settings.
+ * - Full-width auto-adapting anchored adaptive banner with automatic AdSize.BANNER fallback
+ *   if a custom width hits NO_FILL / INVALID_REQUEST.
+ * - Connectivity-aware recovery: resets backoff and immediately reloads banners and
+ *   interstitials the moment internet returns or switches transport.
  * - Calm app-side interstitial pacing (60s cold-start grace, 4-minute cooldown, 3 transitions)
  *   for Google Play Better Ads compliance while AdMob unit frequency capping is disabled.
  */
 object AppAdManager {
+    private const val TAG = "AppAdManager"
+    private const val BANNER_TAG = "AdBannerSlot"
+
     // Production AdMob IDs (Play Store release)
     const val ADMOB_APP_ID = "ca-app-pub-3553150965996503~9893820703"
     const val BANNER_AD_UNIT_ID = "ca-app-pub-3553150965996503/6417610129"
@@ -63,20 +86,51 @@ object AppAdManager {
     const val MIN_FULLSCREEN_AD_INTERVAL_MS = 240_000L // 4 minutes minimum between interstitials
     const val MIN_TRANSITIONS_BEFORE_AD = 3
 
+    private const val WIDTH_REBUILD_THRESHOLD_DP = 8
+    private const val MAX_INTERSTITIAL_AUTO_RETRIES = 3
+    private const val MAX_BANNER_AUTO_RETRIES = 6
+    private const val FALLBACK_STANDARD_BANNER_ATTEMPT = 2
+
     private val initialized = AtomicBoolean(false)
     private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
+
     private var appStartElapsedMs: Long = 0L
     private var lastFullscreenShownMs: Long = 0L
     private var transitionCountSinceLastAd: Int = 0
 
+    // Interstitial state
     @Volatile private var cachedInterstitial: InterstitialAd? = null
     @Volatile private var cachedInterstitialUnitId: String? = null
     @Volatile private var isLoadingFullscreen: Boolean = false
     @Volatile private var isShowingFullscreen: Boolean = false
+    @Volatile private var interstitialRetryAttempts: Int = 0
+    private var pendingInterstitialRetry: Runnable? = null
+
+    // Connectivity state
+    @Volatile private var isNetworkAvailable: Boolean = true
+
+    // Warm shared banner state (always mutated/accessed on main thread)
+    private var hostActivityRef: WeakReference<Activity>? = null
+    private var bannerHostActivityRef: WeakReference<Activity>? = null
+    private var sharedBannerView: AdView? = null
+    private var sharedBannerWidthDp: Int = 0
+    private var sharedBannerUsesFallbackSize: Boolean = false
+    private var sharedBannerHeightPx: Int = 0
+    private var sharedBannerLoaded: Boolean = false
+    private var sharedBannerLoading: Boolean = false
+    private var bannerRetryAttempts: Int = 0
+    private var activeBannerOwnerToken: String? = null
+    private var pendingBannerRetry: Runnable? = null
 
     private val _sdkReady = MutableStateFlow(false)
     val sdkReady: StateFlow<Boolean> = _sdkReady.asStateFlow()
+
+    private val _bannerState = MutableStateFlow(BannerLoadState.IDLE)
+    val bannerState: StateFlow<BannerLoadState> = _bannerState.asStateFlow()
+
+    private val _bannerHeightPx = MutableStateFlow(0)
+    val bannerHeightPx: StateFlow<Int> = _bannerHeightPx.asStateFlow()
 
     private val _stats = MutableStateFlow(AdSessionStats())
     val stats: StateFlow<AdSessionStats> = _stats.asStateFlow()
@@ -84,6 +138,10 @@ object AppAdManager {
     fun activeBannerAdUnitId(): String = BANNER_AD_UNIT_ID
 
     fun activeInterstitialAdUnitId(): String = INTERSTITIAL_AD_UNIT_ID
+
+    fun setHostActivity(activity: Activity) {
+        hostActivityRef = WeakReference(activity)
+    }
 
     fun recordBannerLoaded() {
         _stats.update { it.copy(bannerLoads = it.bannerLoads + 1, lastBannerError = null) }
@@ -101,6 +159,9 @@ object AppAdManager {
         if (appStartElapsedMs == 0L) {
             appStartElapsedMs = nowMs
         }
+        if (context is Activity) {
+            setHostActivity(context)
+        }
         if (!initialized.compareAndSet(false, true)) {
             return
         }
@@ -114,11 +175,14 @@ object AppAdManager {
                 MobileAds.initialize(appContext) {
                     _sdkReady.value = true
                     mainHandler.post {
-                        preloadFullscreenAd(appContext)
+                        if (isNetworkAvailable) {
+                            preloadFullscreenAd(appContext)
+                            warmSharedBannerIfPossible()
+                        }
                     }
                 }
             }.onFailure { err ->
-                Log.e("AppAdManager", "MobileAds.initialize failed", err)
+                Log.e(TAG, "MobileAds.initialize failed", err)
             }.isSuccess
             if (!started) {
                 _sdkReady.value = true
@@ -126,8 +190,424 @@ object AppAdManager {
                 delay(4000L)
                 if (!_sdkReady.value) {
                     _sdkReady.value = true
+                    mainHandler.post {
+                        if (isNetworkAvailable) {
+                            preloadFullscreenAd(appContext)
+                            warmSharedBannerIfPossible()
+                        }
+                    }
                 }
             }
+        }
+    }
+
+    /**
+     * Called by MainActivity whenever NetworkConnectivityObserver transitions to online
+     * or switches transport (e.g., Cellular -> Wi-Fi). Resets backoff timers and wakes up
+     * both interstitial and banner ad loaders immediately.
+     */
+    fun onNetworkConnected(context: Context, activity: Activity? = null) {
+        isNetworkAvailable = true
+        if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+            setHostActivity(activity)
+        }
+        val appContext = context.applicationContext
+        mainHandler.post {
+            interstitialRetryAttempts = 0
+            cancelPendingInterstitialRetry()
+            bannerRetryAttempts = 0
+            cancelPendingBannerRetry()
+
+            if (!_sdkReady.value) {
+                initialize(appContext)
+                return@post
+            }
+
+            if (cachedInterstitial == null && !isLoadingFullscreen) {
+                preloadFullscreenAd(appContext)
+            }
+
+            val existing = sharedBannerView
+            if (existing != null && !sharedBannerLoaded && !sharedBannerLoading) {
+                Log.d(BANNER_TAG, "Network restored; retrying shared banner immediately")
+                triggerBannerLoad(existing)
+            } else if (existing == null) {
+                warmSharedBannerIfPossible()
+            }
+        }
+    }
+
+    fun onNetworkOffline() {
+        isNetworkAvailable = false
+        mainHandler.post {
+            cancelPendingBannerRetry()
+            cancelPendingInterstitialRetry()
+            if (!sharedBannerLoaded) {
+                _bannerState.value = BannerLoadState.OFFLINE
+            }
+        }
+    }
+
+    fun attachBannerToContainer(
+        container: FrameLayout,
+        ownerToken: String,
+        activity: Activity,
+        requestedWidthDp: Int
+    ) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post {
+                attachBannerToContainer(container, ownerToken, activity, requestedWidthDp)
+            }
+            return
+        }
+        if (activity.isFinishing || activity.isDestroyed) return
+        setHostActivity(activity)
+        val safeWidthDp = requestedWidthDp.coerceAtLeast(200)
+        activeBannerOwnerToken = ownerToken
+
+        val existing = sharedBannerView
+        val hostedByDifferentActivity = bannerHostActivityRef?.get() !== activity
+        val widthChangedSignificantly = existing != null && abs(sharedBannerWidthDp - safeWidthDp) > WIDTH_REBUILD_THRESHOLD_DP
+        val shouldRebuild = existing == null || hostedByDifferentActivity || widthChangedSignificantly
+
+        val adView = if (shouldRebuild) {
+            val useFallback = if (widthChangedSignificantly) false else sharedBannerUsesFallbackSize
+            destroySharedBannerLocked()
+            createSharedBanner(activity, safeWidthDp, useFallback)
+        } else {
+            existing
+        }
+
+        if (adView == null) {
+            return
+        }
+
+        // Safely detach from any previous screen's container during animated NavHost transitions
+        (adView.parent as? ViewGroup)?.let { prevParent ->
+            if (prevParent !== container) {
+                prevParent.removeView(adView)
+            }
+        }
+        if (adView.parent !== container) {
+            container.removeAllViews()
+            val params = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+            container.addView(adView, params)
+        }
+
+        runCatching { adView.resume() }
+        adView.requestLayout()
+
+        if (!sharedBannerLoaded && !sharedBannerLoading) {
+            if (isNetworkAvailable) {
+                triggerBannerLoad(adView)
+            } else {
+                _bannerState.value = BannerLoadState.OFFLINE
+            }
+        }
+    }
+
+    fun detachBannerOwner(ownerToken: String, container: FrameLayout?) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { detachBannerOwner(ownerToken, container) }
+            return
+        }
+        runCatching {
+            val adView = sharedBannerView
+            if (container != null && adView != null && adView.parent === container) {
+                container.removeView(adView)
+            } else {
+                container?.removeAllViews()
+            }
+        }
+        // Never pause or clear owner if another screen already claimed the shared banner
+        if (activeBannerOwnerToken == ownerToken) {
+            activeBannerOwnerToken = null
+        }
+    }
+
+    fun pauseActiveBanner() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { pauseActiveBanner() }
+            return
+        }
+        cancelPendingBannerRetry()
+        runCatching { sharedBannerView?.pause() }
+    }
+
+    fun resumeActiveBanner() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { resumeActiveBanner() }
+            return
+        }
+        val adView = sharedBannerView ?: return
+        runCatching { adView.resume() }
+        if (!sharedBannerLoaded && !sharedBannerLoading && isNetworkAvailable && activeBannerOwnerToken != null) {
+            triggerBannerLoad(adView)
+        }
+    }
+
+    fun retryBannerNow() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { retryBannerNow() }
+            return
+        }
+        val adView = sharedBannerView
+        if (adView != null) {
+            bannerRetryAttempts = 0
+            cancelPendingBannerRetry()
+            if (isNetworkAvailable) {
+                triggerBannerLoad(adView)
+            }
+        } else {
+            warmSharedBannerIfPossible()
+        }
+    }
+
+    fun releaseBannerForActivity(activity: Activity) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { releaseBannerForActivity(activity) }
+            return
+        }
+        if (hostActivityRef?.get() === activity) {
+            hostActivityRef = null
+        }
+        if (bannerHostActivityRef?.get() === activity) {
+            destroySharedBannerLocked()
+        }
+    }
+
+    private fun warmSharedBannerIfPossible() {
+        val activity = hostActivityRef?.get() ?: return
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (sharedBannerView != null) {
+            if (!sharedBannerLoaded && !sharedBannerLoading && isNetworkAvailable) {
+                triggerBannerLoad(sharedBannerView!!)
+            }
+            return
+        }
+        val dm = activity.resources.displayMetrics
+        val approxWidthDp = if (dm.density > 0f) {
+            (dm.widthPixels / dm.density).toInt().coerceAtLeast(320)
+        } else {
+            360
+        }
+        val adView = createSharedBanner(activity, approxWidthDp, useStandardFallback = false) ?: return
+        if (isNetworkAvailable) {
+            triggerBannerLoad(adView)
+        }
+    }
+
+    private fun resolveBannerAdSize(
+        activity: Activity,
+        widthDp: Int,
+        useStandardFallback: Boolean
+    ): AdSize {
+        if (useStandardFallback) {
+            return AdSize.BANNER
+        }
+        return runCatching {
+            AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(activity, widthDp)
+        }.onFailure { err ->
+            Log.e(BANNER_TAG, "Adaptive size failed for ${widthDp}dp, falling back to BANNER", err)
+        }.getOrDefault(AdSize.BANNER)
+    }
+
+    private fun createSharedBanner(
+        activity: Activity,
+        widthDp: Int,
+        useStandardFallback: Boolean
+    ): AdView? {
+        val adSize = resolveBannerAdSize(activity, widthDp, useStandardFallback)
+        val unitId = activeBannerAdUnitId()
+
+        return runCatching {
+            AdView(activity).apply {
+                setBackgroundColor(Color.TRANSPARENT)
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                setAdSize(adSize)
+                adUnitId = unitId
+                adListener = buildSharedBannerListener(this, adSize, unitId, widthDp, useStandardFallback)
+            }.also { created ->
+                sharedBannerView = created
+                bannerHostActivityRef = WeakReference(activity)
+                sharedBannerWidthDp = widthDp
+                sharedBannerUsesFallbackSize = useStandardFallback
+                sharedBannerLoaded = false
+                sharedBannerLoading = false
+                val px = runCatching { adSize.getHeightInPixels(activity) }.getOrDefault(0)
+                if (px > 0) {
+                    sharedBannerHeightPx = px
+                    _bannerHeightPx.value = px
+                }
+            }
+        }.onFailure { err ->
+            Log.e(BANNER_TAG, "Failed to create shared AdView ($unitId, ${widthDp}dp)", err)
+            recordBannerFailure(err.message ?: err.javaClass.simpleName)
+            _bannerState.value = BannerLoadState.RETRYING
+        }.getOrNull()
+    }
+
+    private fun buildSharedBannerListener(
+        targetView: AdView,
+        adSize: AdSize,
+        unitId: String,
+        widthDp: Int,
+        usingFallbackSize: Boolean
+    ): AdListener = object : AdListener() {
+        override fun onAdLoaded() {
+            if (sharedBannerView !== targetView) return
+            sharedBannerLoading = false
+            sharedBannerLoaded = true
+            bannerRetryAttempts = 0
+            cancelPendingBannerRetry()
+            _bannerState.value = BannerLoadState.LOADED
+            val hostCtx = bannerHostActivityRef?.get() ?: targetView.context
+            val px = runCatching {
+                targetView.adSize?.getHeightInPixels(hostCtx) ?: adSize.getHeightInPixels(hostCtx)
+            }.getOrDefault(0)
+            if (px > 0) {
+                sharedBannerHeightPx = px
+                _bannerHeightPx.value = px
+            }
+            targetView.requestLayout()
+            recordBannerLoaded()
+            Log.d(BANNER_TAG, "Banner loaded (${if (usingFallbackSize) "BANNER" else "${widthDp}dp adaptive"})")
+        }
+
+        override fun onAdImpression() {
+            recordBannerImpression()
+        }
+
+        override fun onAdFailedToLoad(error: LoadAdError) {
+            if (sharedBannerView !== targetView) return
+            sharedBannerLoading = false
+            sharedBannerLoaded = false
+            val detail = "code=${error.code} (${error.domain}): ${error.message}"
+            recordBannerFailure(detail)
+            Log.w(BANNER_TAG, "Banner ($unitId, ${if (usingFallbackSize) "BANNER" else "${widthDp}dp adaptive"}) failed $detail")
+
+            if (!isNetworkAvailable) {
+                _bannerState.value = BannerLoadState.OFFLINE
+                return
+            }
+
+            if (isRetryableBannerError(error.code) && bannerRetryAttempts < MAX_BANNER_AUTO_RETRIES) {
+                val attempt = bannerRetryAttempts
+                bannerRetryAttempts += 1
+                _bannerState.value = BannerLoadState.RETRYING
+
+                // On persistent NO_FILL / INVALID_REQUEST on adaptive width, pivot to standard 320x50 BANNER
+                val shouldPivotToStandardBanner = !usingFallbackSize &&
+                    attempt >= FALLBACK_STANDARD_BANNER_ATTEMPT &&
+                    (error.code == AdRequest.ERROR_CODE_NO_FILL || error.code == AdRequest.ERROR_CODE_INVALID_REQUEST)
+
+                val delayMs = resolveBannerRetryDelayMs(error.code, attempt)
+                cancelPendingBannerRetry()
+                val runnable = Runnable {
+                    val host = bannerHostActivityRef?.get()
+                    if (host == null || host.isFinishing || host.isDestroyed || !isNetworkAvailable) {
+                        return@Runnable
+                    }
+                    if (shouldPivotToStandardBanner && sharedBannerView === targetView) {
+                        Log.d(BANNER_TAG, "Pivoting to standard AdSize.BANNER for wider AdMob fill")
+                        val prevParent = targetView.parent as? ViewGroup
+                        destroySharedBannerLocked()
+                        val fallbackView = createSharedBanner(host, widthDp, useStandardFallback = true)
+                        if (fallbackView != null) {
+                            if (prevParent != null) {
+                                prevParent.removeAllViews()
+                                prevParent.addView(
+                                    fallbackView,
+                                    FrameLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                                        Gravity.CENTER
+                                    )
+                                )
+                            }
+                            triggerBannerLoad(fallbackView)
+                        }
+                    } else if (sharedBannerView === targetView) {
+                        triggerBannerLoad(targetView)
+                    }
+                }
+                pendingBannerRetry = runnable
+                mainHandler.postDelayed(runnable, delayMs)
+            } else {
+                _bannerState.value = BannerLoadState.RETRYING
+            }
+        }
+    }
+
+    private fun triggerBannerLoad(adView: AdView) {
+        if (sharedBannerView !== adView || sharedBannerLoading) return
+        if (!isNetworkAvailable) {
+            _bannerState.value = BannerLoadState.OFFLINE
+            return
+        }
+        sharedBannerLoading = true
+        if (!sharedBannerLoaded) {
+            _bannerState.value = BannerLoadState.LOADING
+        }
+        runCatching {
+            adView.loadAd(AdRequest.Builder().build())
+        }.onFailure { err ->
+            sharedBannerLoading = false
+            Log.e(BANNER_TAG, "adView.loadAd threw", err)
+            recordBannerFailure(err.message ?: err.javaClass.simpleName)
+            _bannerState.value = BannerLoadState.RETRYING
+        }
+    }
+
+    private fun isRetryableBannerError(errorCode: Int): Boolean = when (errorCode) {
+        AdRequest.ERROR_CODE_INTERNAL_ERROR,
+        AdRequest.ERROR_CODE_NETWORK_ERROR,
+        AdRequest.ERROR_CODE_NO_FILL,
+        AdRequest.ERROR_CODE_INVALID_REQUEST -> true
+        else -> false
+    }
+
+    private fun resolveBannerRetryDelayMs(errorCode: Int, attempt: Int): Long {
+        val schedule = when (errorCode) {
+            AdRequest.ERROR_CODE_NETWORK_ERROR -> longArrayOf(8_000L, 15_000L, 30_000L, 45_000L, 60_000L, 90_000L)
+            AdRequest.ERROR_CODE_INTERNAL_ERROR -> longArrayOf(12_000L, 25_000L, 45_000L, 60_000L, 90_000L, 90_000L)
+            AdRequest.ERROR_CODE_INVALID_REQUEST -> longArrayOf(4_000L, 15_000L, 30_000L, 60_000L, 90_000L, 90_000L)
+            else -> longArrayOf(15_000L, 25_000L, 35_000L, 45_000L, 60_000L, 90_000L)
+        }
+        return schedule[attempt.coerceIn(0, schedule.lastIndex)]
+    }
+
+    private fun cancelPendingBannerRetry() {
+        pendingBannerRetry?.let { mainHandler.removeCallbacks(it) }
+        pendingBannerRetry = null
+    }
+
+    private fun cancelPendingInterstitialRetry() {
+        pendingInterstitialRetry?.let { mainHandler.removeCallbacks(it) }
+        pendingInterstitialRetry = null
+    }
+
+    private fun destroySharedBannerLocked() {
+        cancelPendingBannerRetry()
+        val old = sharedBannerView
+        sharedBannerView = null
+        bannerHostActivityRef = null
+        sharedBannerWidthDp = 0
+        sharedBannerUsesFallbackSize = false
+        sharedBannerLoaded = false
+        sharedBannerLoading = false
+        activeBannerOwnerToken = null
+        if (old != null) {
+            runCatching { (old.parent as? ViewGroup)?.removeView(old) }
+            runCatching { old.pause() }
+            runCatching { old.destroy() }
         }
     }
 
@@ -135,6 +615,8 @@ object AppAdManager {
         initialized.set(false)
         _sdkReady.value = false
         _stats.value = AdSessionStats()
+        _bannerState.value = BannerLoadState.IDLE
+        _bannerHeightPx.value = 0
         appStartElapsedMs = startTimeMs
         lastFullscreenShownMs = 0L
         transitionCountSinceLastAd = 0
@@ -142,6 +624,13 @@ object AppAdManager {
         cachedInterstitialUnitId = null
         isLoadingFullscreen = false
         isShowingFullscreen = false
+        interstitialRetryAttempts = 0
+        bannerRetryAttempts = 0
+        isNetworkAvailable = true
+        cancelPendingBannerRetry()
+        cancelPendingInterstitialRetry()
+        hostActivityRef = null
+        destroySharedBannerLocked()
     }
 
     internal fun evaluateLowFrequencyTrigger(
@@ -183,7 +672,7 @@ object AppAdManager {
             onReady?.invoke(true)
             return
         }
-        if (isLoadingFullscreen) {
+        if (isLoadingFullscreen || !isNetworkAvailable) {
             onReady?.invoke(false)
             return
         }
@@ -199,6 +688,8 @@ object AppAdManager {
                 object : InterstitialAdLoadCallback() {
                     override fun onAdLoaded(ad: InterstitialAd) {
                         isLoadingFullscreen = false
+                        interstitialRetryAttempts = 0
+                        cancelPendingInterstitialRetry()
                         cachedInterstitial = ad
                         cachedInterstitialUnitId = targetUnitId
                         _stats.update { it.copy(interstitialLoads = it.interstitialLoads + 1) }
@@ -211,21 +702,40 @@ object AppAdManager {
                         cachedInterstitialUnitId = null
                         _stats.update { it.copy(interstitialFailures = it.interstitialFailures + 1) }
                         Log.w(
-                            "AppAdManager",
+                            TAG,
                             "Interstitial ($targetUnitId) load failed code=${error.code}: ${error.message}"
                         )
+                        scheduleInterstitialRetryIfEligible(appContext, error.code)
                         onReady?.invoke(false)
                     }
                 }
             )
         }.onFailure { err ->
-            Log.e("AppAdManager", "InterstitialAd.load threw for $targetUnitId", err)
+            Log.e(TAG, "InterstitialAd.load threw for $targetUnitId", err)
         }.isSuccess
 
         if (!started) {
             isLoadingFullscreen = false
             onReady?.invoke(false)
         }
+    }
+
+    private fun scheduleInterstitialRetryIfEligible(appContext: Context, errorCode: Int) {
+        if (!isNetworkAvailable || interstitialRetryAttempts >= MAX_INTERSTITIAL_AUTO_RETRIES) return
+        val retryable = errorCode == AdRequest.ERROR_CODE_NETWORK_ERROR ||
+            errorCode == AdRequest.ERROR_CODE_INTERNAL_ERROR ||
+            errorCode == AdRequest.ERROR_CODE_NO_FILL
+        if (!retryable) return
+        val delayMs = (interstitialRetryAttempts + 1) * 15_000L
+        interstitialRetryAttempts += 1
+        cancelPendingInterstitialRetry()
+        val runnable = Runnable {
+            if (isNetworkAvailable && cachedInterstitial == null && !isLoadingFullscreen) {
+                preloadFullscreenAd(appContext)
+            }
+        }
+        pendingInterstitialRetry = runnable
+        mainHandler.postDelayed(runnable, delayMs)
     }
 
     private fun presentInterstitial(
@@ -255,14 +765,14 @@ object AppAdManager {
             override fun onAdFailedToShowFullScreenContent(adError: AdError) {
                 isShowingFullscreen = false
                 _stats.update { it.copy(interstitialFailures = it.interstitialFailures + 1) }
-                Log.w("AppAdManager", "Interstitial show failed code=${adError.code}: ${adError.message}")
+                Log.w(TAG, "Interstitial show failed code=${adError.code}: ${adError.message}")
                 preloadFullscreenAd(appContext)
             }
         }
         val shown = runCatching {
             interstitial.show(activity)
         }.onFailure { err ->
-            Log.e("AppAdManager", "interstitial.show threw", err)
+            Log.e(TAG, "interstitial.show threw", err)
         }.isSuccess
         if (!shown) {
             isShowingFullscreen = false

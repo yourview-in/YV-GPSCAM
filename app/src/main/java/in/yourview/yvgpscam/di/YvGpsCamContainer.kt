@@ -27,6 +27,7 @@ class YvGpsCamContainer(context: Context) {
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .build()
     }
 
@@ -94,5 +95,16 @@ class YvGpsCamContainer(context: Context) {
 
     val appUpdateCoordinator: AppUpdateCoordinator by lazy {
         AppUpdateCoordinator(appContext, httpClient)
+    }
+
+    companion object {
+        @Volatile
+        private var instance: YvGpsCamContainer? = null
+
+        fun getInstance(context: Context): YvGpsCamContainer {
+            return instance ?: synchronized(this) {
+                instance ?: YvGpsCamContainer(context.applicationContext).also { instance = it }
+            }
+        }
     }
 }

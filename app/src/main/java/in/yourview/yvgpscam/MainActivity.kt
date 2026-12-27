@@ -160,28 +160,32 @@ class MainActivity : ComponentActivity() {
         }
         runCatching { enableEdgeToEdge() }
         applyAppImmersiveFullScreen(window, immersive = true, isDarkTheme = currentIsDarkTheme)
-        runCatching {
-            val appCtx = applicationContext
-            Coil.setImageLoader(
-                ImageLoader.Builder(appCtx)
-                    .memoryCache {
-                        MemoryCache.Builder(appCtx)
-                            .maxSizePercent(0.20)
-                            .build()
-                    }
-                    .diskCache {
-                        DiskCache.Builder()
-                            .directory(java.io.File(appCtx.cacheDir, "coil_image_cache"))
-                            .maxSizeBytes(64L * 1024L * 1024L)
-                            .build()
-                    }
-                    .allowRgb565(true)
-                    .crossfade(false)
-                    .respectCacheHeaders(false)
-                    .build()
-            )
+        if (!coilConfigured) {
+            coilConfigured = true
+            runCatching {
+                val appCtx = applicationContext
+                Coil.setImageLoader(
+                    ImageLoader.Builder(appCtx)
+                        .memoryCache {
+                            MemoryCache.Builder(appCtx)
+                                .maxSizePercent(0.20)
+                                .build()
+                        }
+                        .diskCache {
+                            DiskCache.Builder()
+                                .directory(java.io.File(appCtx.cacheDir, "coil_image_cache"))
+                                .maxSizeBytes(64L * 1024L * 1024L)
+                                .build()
+                        }
+                        .allowRgb565(true)
+                        .crossfade(false)
+                        .respectCacheHeaders(false)
+                        .build()
+                )
+            }
         }
-        val container = YvGpsCamContainer(applicationContext)
+        AppAdManager.setHostActivity(this)
+        val container = YvGpsCamContainer.getInstance(applicationContext)
         val openedFromUpdateNotification =
             intent?.getBooleanExtra(`in`.yourview.yvgpscam.util.AppUpdateCoordinator.EXTRA_OPEN_UPDATE_POPUP, false) == true
         val openedAfterPackageReplace =
@@ -199,6 +203,17 @@ class MainActivity : ComponentActivity() {
                 onThemeModeResolved = { isDark -> currentIsDarkTheme = isDark }
             )
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppAdManager.setHostActivity(this)
+        YvGpsCamContainer.getInstance(applicationContext).networkConnectivityObserver.refreshNow()
+    }
+
+    override fun onDestroy() {
+        AppAdManager.releaseBannerForActivity(this)
+        super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -223,6 +238,11 @@ class MainActivity : ComponentActivity() {
         }
         return super.onKeyDown(keyCode, event)
     }
+
+    companion object {
+        @Volatile
+        private var coilConfigured: Boolean = false
+    }
 }
 
 @Composable
@@ -242,8 +262,9 @@ private fun YvGpsCamApp(
     val isMainCameraPage = currentDestination == null || currentDestination.hasRoute<CameraRoute>()
 
     LaunchedEffect(container) {
+        hostActivity?.let { AppAdManager.setHostActivity(it) }
+        AppAdManager.initialize(hostActivity ?: appContext)
         withContext(Dispatchers.IO) {
-            AppAdManager.initialize(appContext)
             runCatching { container.autoSyncCoordinator.start() }
             container.appUpdateCoordinator.schedulePeriodicUpdateChecks()
             container.appUpdateCoordinator.checkAndRecordInstalledVersionChange(openedAfterPackageReplace)
@@ -301,6 +322,7 @@ private fun YvGpsCamApp(
     }
     SystemBarsImmersiveEffect(immersive = true, isDarkTheme = resolvedDarkTheme)
     val isNetworkOnline by container.networkConnectivityObserver.isOnline.collectAsStateWithLifecycle()
+    val connectionGeneration by container.networkConnectivityObserver.connectionGeneration.collectAsStateWithLifecycle()
     val appUpdateState by container.appUpdateCoordinator.updateState.collectAsStateWithLifecycle()
     val autoPushUpdates by container.appUpdateCoordinator.autoPushEnabled.collectAsStateWithLifecycle()
     val autoOpenAfterUpdate by container.appUpdateCoordinator.autoOpenAfterUpdateEnabled.collectAsStateWithLifecycle()
@@ -321,7 +343,7 @@ private fun YvGpsCamApp(
         container.appUpdateCoordinator.checkForUpdates()
     }
 
-    LaunchedEffect(isNetworkOnline) {
+    LaunchedEffect(isNetworkOnline, connectionGeneration) {
         val hasLocPerm = androidx.core.content.ContextCompat.checkSelfPermission(
             appContext,
             android.Manifest.permission.ACCESS_FINE_LOCATION
@@ -331,6 +353,7 @@ private fun YvGpsCamApp(
                 android.Manifest.permission.ACCESS_COARSE_LOCATION
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (isNetworkOnline) {
+            AppAdManager.onNetworkConnected(appContext, hostActivity)
             container.offlineMapRepository.resetNetworkBackoff()
             if (container.locationMetadataSyncStore.pendingCountFlow.value > 0) {
                 `in`.yourview.yvgpscam.work.LocationMetadataSyncScheduler.enqueueWhenConnected(
@@ -338,6 +361,8 @@ private fun YvGpsCamApp(
                     replaceExisting = true
                 )
             }
+        } else {
+            AppAdManager.onNetworkOffline()
         }
         cameraViewModel.onNetworkConnectivityChanged(
             isOnline = isNetworkOnline,
