@@ -81,24 +81,36 @@ fun AppUpdateDialog(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Surface(
-                        color = if (updateState.isDownloaded) TelemetryEmerald.copy(alpha = 0.20f) else ShutterGold.copy(alpha = 0.20f),
+                        color = when {
+                            updateState.isDownloaded -> TelemetryEmerald.copy(alpha = 0.20f)
+                            updateState.isImmediateRequired -> MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
+                            else -> ShutterGold.copy(alpha = 0.20f)
+                        },
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
-                            text = if (updateState.isDownloaded) "READY TO INSTALL" else "NEW UPDATE AVAILABLE",
+                            text = when {
+                                updateState.isDownloaded -> "READY TO INSTALL"
+                                updateState.isImmediateRequired -> "UPDATE REQUIRED"
+                                else -> "NEW UPDATE AVAILABLE"
+                            },
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (updateState.isDownloaded) TelemetryEmerald else ShutterGold,
+                            color = when {
+                                updateState.isDownloaded -> TelemetryEmerald
+                                updateState.isImmediateRequired -> MaterialTheme.colorScheme.error
+                                else -> ShutterGold
+                            },
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = if (updateState.isDownloaded) {
-                            "Restart YVGPSCAM"
-                        } else {
-                            "Update YVGPSCAM"
+                        text = when {
+                            updateState.isDownloaded -> "Restart YVGPSCAM"
+                            updateState.isImmediateRequired -> "Update Required"
+                            else -> "Update YVGPSCAM"
                         },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
@@ -211,7 +223,15 @@ fun AppUpdateDialog(
                         text = updateState.statusDetail,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.sp,
-                        color = TelemetryEmerald
+                        color = if (updateState.isImmediateRequired) MaterialTheme.colorScheme.error else TelemetryEmerald
+                    )
+                }
+
+                if (updateState.isImmediateRequired && !updateState.isDownloaded) {
+                    Text(
+                        text = "Tip: Enable Auto-update in Google Play for automatic background updates.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

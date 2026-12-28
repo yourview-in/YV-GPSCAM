@@ -17,6 +17,10 @@ data class ExifMetadataDetails(
     val gpsLongitude: Double? = null,
     val gpsAltitude: Double? = null,
     val gpsDirection: String? = null,
+    val gpsDateStamp: String? = null,
+    val gpsTimeStamp: String? = null,
+    val gpsMapDatum: String? = null,
+    val gpsVersionId: String? = null,
     val description: String? = null
 )
 
@@ -42,6 +46,10 @@ object ExifMetadataReader {
                         gpsLongitude = latLong?.getOrNull(1),
                         gpsAltitude = altitude,
                         gpsDirection = exif.getAttribute(ExifInterface.TAG_GPS_IMG_DIRECTION),
+                        gpsDateStamp = exif.getAttribute(ExifInterface.TAG_GPS_DATESTAMP),
+                        gpsTimeStamp = exif.getAttribute(ExifInterface.TAG_GPS_TIMESTAMP),
+                        gpsMapDatum = exif.getAttribute(ExifInterface.TAG_GPS_MAP_DATUM),
+                        gpsVersionId = exif.getAttribute(ExifInterface.TAG_GPS_VERSION_ID),
                         description = exif.getAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION)
                     )
                 } ?: ExifMetadataDetails()

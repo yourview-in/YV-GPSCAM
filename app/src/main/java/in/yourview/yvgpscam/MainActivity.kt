@@ -85,6 +85,7 @@ import androidx.navigation.toRoute
 import `in`.yourview.yvgpscam.ads.AppAdManager
 import `in`.yourview.yvgpscam.di.YvGpsCamContainer
 import `in`.yourview.yvgpscam.ui.components.AppUpdateDialog
+import `in`.yourview.yvgpscam.ui.components.LocalBannerSlotActive
 import `in`.yourview.yvgpscam.ui.components.SystemBarsImmersiveEffect
 import `in`.yourview.yvgpscam.ui.components.applyAppImmersiveFullScreen
 import `in`.yourview.yvgpscam.ui.components.findActivity
@@ -262,6 +263,8 @@ private fun YvGpsCamApp(
     val isMainCameraPage = currentDestination == null || currentDestination.hasRoute<CameraRoute>()
 
     LaunchedEffect(container) {
+        // Yield the initial frame so VRI[MainActivity] finishes SurfaceSyncGroup well under 1000ms
+        androidx.compose.runtime.withFrameNanos { }
         hostActivity?.let { AppAdManager.setHostActivity(it) }
         AppAdManager.initialize(hostActivity ?: appContext)
         withContext(Dispatchers.IO) {
@@ -334,16 +337,19 @@ private fun YvGpsCamApp(
     val updateFlowLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        if (result.resultCode != Activity.RESULT_OK) {
-            container.appUpdateCoordinator.dismissUpdateForNow()
-        }
+        container.appUpdateCoordinator.onUpdateFlowResult(result.resultCode)
     }
 
-    LaunchedEffect(container) {
-        container.appUpdateCoordinator.checkForUpdates()
+    LaunchedEffect(container, hostActivity, updateFlowLauncher) {
+        androidx.compose.runtime.withFrameNanos { }
+        container.appUpdateCoordinator.checkForUpdates(
+            hostActivity = hostActivity,
+            launcher = updateFlowLauncher
+        )
     }
 
     LaunchedEffect(isNetworkOnline, connectionGeneration) {
+        androidx.compose.runtime.withFrameNanos { }
         val hasLocPerm = androidx.core.content.ContextCompat.checkSelfPermission(
             appContext,
             android.Manifest.permission.ACCESS_FINE_LOCATION
@@ -355,6 +361,11 @@ private fun YvGpsCamApp(
         if (isNetworkOnline) {
             AppAdManager.onNetworkConnected(appContext, hostActivity)
             container.offlineMapRepository.resetNetworkBackoff()
+            container.appUpdateCoordinator.checkForUpdates(
+                fromResume = true,
+                hostActivity = hostActivity,
+                launcher = updateFlowLauncher
+            )
             if (container.locationMetadataSyncStore.pendingCountFlow.value > 0) {
                 `in`.yourview.yvgpscam.work.LocationMetadataSyncScheduler.enqueueWhenConnected(
                     context = appContext,
@@ -553,6 +564,7 @@ private fun YvGpsCamApp(
                             }
                         }
 
+                    CompositionLocalProvider(LocalBannerSlotActive provides !showWelcome) {
                     NavHost(
                         navController = navController,
                         startDestination = CameraRoute,
@@ -763,6 +775,7 @@ private fun YvGpsCamApp(
                                 }
                             )
                         }
+                    }
                     }
                 }
             }

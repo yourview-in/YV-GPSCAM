@@ -87,9 +87,12 @@ object AppAdManager {
     const val MIN_TRANSITIONS_BEFORE_AD = 3
 
     private const val WIDTH_REBUILD_THRESHOLD_DP = 8
-    private const val MAX_INTERSTITIAL_AUTO_RETRIES = 3
+    private const val MAX_INTERSTITIAL_AUTO_RETRIES = 6
     private const val MAX_BANNER_AUTO_RETRIES = 6
     private const val FALLBACK_STANDARD_BANNER_ATTEMPT = 2
+    private const val INTERSTITIAL_EXPIRY_MS = 55L * 60L * 1000L
+    private const val INTERSTITIAL_LOAD_TIMEOUT_MS = 35_000L
+    private const val INTERSTITIAL_SHOW_TIMEOUT_MS = 90_000L
 
     private val initialized = AtomicBoolean(false)
     private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -102,8 +105,11 @@ object AppAdManager {
     // Interstitial state
     @Volatile private var cachedInterstitial: InterstitialAd? = null
     @Volatile private var cachedInterstitialUnitId: String? = null
+    @Volatile private var cachedInterstitialLoadedAtMs: Long = 0L
     @Volatile private var isLoadingFullscreen: Boolean = false
+    @Volatile private var loadingFullscreenStartedMs: Long = 0L
     @Volatile private var isShowingFullscreen: Boolean = false
+    @Volatile private var showingFullscreenStartedMs: Long = 0L
     @Volatile private var interstitialRetryAttempts: Int = 0
     private var pendingInterstitialRetry: Runnable? = null
 
@@ -283,12 +289,13 @@ object AppAdManager {
         }
 
         // Safely detach from any previous screen's container during animated NavHost transitions
+        val wasAttachedElsewhere = adView.parent !== container
         (adView.parent as? ViewGroup)?.let { prevParent ->
             if (prevParent !== container) {
                 prevParent.removeView(adView)
             }
         }
-        if (adView.parent !== container) {
+        if (wasAttachedElsewhere) {
             container.removeAllViews()
             val params = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -296,10 +303,9 @@ object AppAdManager {
                 Gravity.CENTER
             )
             container.addView(adView, params)
+            runCatching { adView.resume() }
+            adView.requestLayout()
         }
-
-        runCatching { adView.resume() }
-        adView.requestLayout()
 
         if (!sharedBannerLoaded && !sharedBannerLoading) {
             if (isNetworkAvailable) {
@@ -383,9 +389,10 @@ object AppAdManager {
     private fun warmSharedBannerIfPossible() {
         val activity = hostActivityRef?.get() ?: return
         if (activity.isFinishing || activity.isDestroyed) return
-        if (sharedBannerView != null) {
+        val existingBanner = sharedBannerView
+        if (existingBanner != null) {
             if (!sharedBannerLoaded && !sharedBannerLoading && isNetworkAvailable) {
-                triggerBannerLoad(sharedBannerView!!)
+                triggerBannerLoad(existingBanner)
             }
             return
         }
@@ -622,8 +629,11 @@ object AppAdManager {
         transitionCountSinceLastAd = 0
         cachedInterstitial = null
         cachedInterstitialUnitId = null
+        cachedInterstitialLoadedAtMs = 0L
         isLoadingFullscreen = false
+        loadingFullscreenStartedMs = 0L
         isShowingFullscreen = false
+        showingFullscreenStartedMs = 0L
         interstitialRetryAttempts = 0
         bannerRetryAttempts = 0
         isNetworkAvailable = true
@@ -641,7 +651,14 @@ object AppAdManager {
             appStartElapsedMs = nowMs
         }
         if (isShowingFullscreen) {
-            return false
+            val showingForMs = nowMs - showingFullscreenStartedMs
+            if (showingFullscreenStartedMs > 0L && showingForMs > INTERSTITIAL_SHOW_TIMEOUT_MS) {
+                Log.w(TAG, "Resetting stale isShowingFullscreen flag after ${showingForMs}ms")
+                isShowingFullscreen = false
+                showingFullscreenStartedMs = 0L
+            } else {
+                return false
+            }
         }
         if (countTransition) {
             transitionCountSinceLastAd += 1
@@ -661,22 +678,48 @@ object AppAdManager {
         transitionCountSinceLastAd = 0
     }
 
+    private fun isCachedInterstitialFresh(targetUnitId: String, nowMs: Long = SystemClock.elapsedRealtime()): Boolean {
+        cachedInterstitial ?: return false
+        if (cachedInterstitialUnitId != targetUnitId) return false
+        if (cachedInterstitialLoadedAtMs <= 0L) return true
+        val ageMs = nowMs - cachedInterstitialLoadedAtMs
+        return ageMs in 0L until INTERSTITIAL_EXPIRY_MS
+    }
+
     fun preloadFullscreenAd(context: Context, onReady: ((Boolean) -> Unit)? = null) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             val appContext = context.applicationContext
             mainHandler.post { preloadFullscreenAd(appContext, onReady) }
             return
         }
+        val nowMs = SystemClock.elapsedRealtime()
         val targetUnitId = activeInterstitialAdUnitId()
-        if (cachedInterstitial != null && cachedInterstitialUnitId == targetUnitId) {
+        if (isCachedInterstitialFresh(targetUnitId, nowMs)) {
             onReady?.invoke(true)
             return
         }
-        if (isLoadingFullscreen || !isNetworkAvailable) {
+        if (cachedInterstitial != null) {
+            Log.d(TAG, "Discarding expired or mismatched cached interstitial; reloading fresh ad")
+            cachedInterstitial = null
+            cachedInterstitialUnitId = null
+            cachedInterstitialLoadedAtMs = 0L
+        }
+        if (isLoadingFullscreen) {
+            if (loadingFullscreenStartedMs > 0L && (nowMs - loadingFullscreenStartedMs) > INTERSTITIAL_LOAD_TIMEOUT_MS) {
+                Log.w(TAG, "Interstitial load timed out; clearing stuck loading flag and retrying")
+                isLoadingFullscreen = false
+                loadingFullscreenStartedMs = 0L
+            } else {
+                onReady?.invoke(false)
+                return
+            }
+        }
+        if (!isNetworkAvailable) {
             onReady?.invoke(false)
             return
         }
         isLoadingFullscreen = true
+        loadingFullscreenStartedMs = nowMs
         val appContext = context.applicationContext
         val request = AdRequest.Builder().build()
 
@@ -688,18 +731,23 @@ object AppAdManager {
                 object : InterstitialAdLoadCallback() {
                     override fun onAdLoaded(ad: InterstitialAd) {
                         isLoadingFullscreen = false
+                        loadingFullscreenStartedMs = 0L
                         interstitialRetryAttempts = 0
                         cancelPendingInterstitialRetry()
                         cachedInterstitial = ad
                         cachedInterstitialUnitId = targetUnitId
+                        cachedInterstitialLoadedAtMs = SystemClock.elapsedRealtime()
                         _stats.update { it.copy(interstitialLoads = it.interstitialLoads + 1) }
+                        Log.d(TAG, "Interstitial loaded cleanly ($targetUnitId)")
                         onReady?.invoke(true)
                     }
 
                     override fun onAdFailedToLoad(error: LoadAdError) {
                         isLoadingFullscreen = false
+                        loadingFullscreenStartedMs = 0L
                         cachedInterstitial = null
                         cachedInterstitialUnitId = null
+                        cachedInterstitialLoadedAtMs = 0L
                         _stats.update { it.copy(interstitialFailures = it.interstitialFailures + 1) }
                         Log.w(
                             TAG,
@@ -716,6 +764,7 @@ object AppAdManager {
 
         if (!started) {
             isLoadingFullscreen = false
+            loadingFullscreenStartedMs = 0L
             onReady?.invoke(false)
         }
     }
@@ -724,9 +773,11 @@ object AppAdManager {
         if (!isNetworkAvailable || interstitialRetryAttempts >= MAX_INTERSTITIAL_AUTO_RETRIES) return
         val retryable = errorCode == AdRequest.ERROR_CODE_NETWORK_ERROR ||
             errorCode == AdRequest.ERROR_CODE_INTERNAL_ERROR ||
-            errorCode == AdRequest.ERROR_CODE_NO_FILL
+            errorCode == AdRequest.ERROR_CODE_NO_FILL ||
+            errorCode == AdRequest.ERROR_CODE_INVALID_REQUEST
         if (!retryable) return
-        val delayMs = (interstitialRetryAttempts + 1) * 15_000L
+        val schedule = longArrayOf(15_000L, 25_000L, 40_000L, 60_000L, 90_000L, 120_000L)
+        val delayMs = schedule[interstitialRetryAttempts.coerceIn(0, schedule.lastIndex)]
         interstitialRetryAttempts += 1
         cancelPendingInterstitialRetry()
         val runnable = Runnable {
@@ -744,26 +795,39 @@ object AppAdManager {
         nowMs: Long
     ): Boolean {
         val appContext = activity.applicationContext
+        val previousShownMs = lastFullscreenShownMs
+        val previousTransitionCount = transitionCountSinceLastAd
         cachedInterstitial = null
         cachedInterstitialUnitId = null
+        cachedInterstitialLoadedAtMs = 0L
         isShowingFullscreen = true
+        showingFullscreenStartedMs = nowMs
         markFullscreenShown(nowMs)
         interstitial.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdShowedFullScreenContent() {
                 isShowingFullscreen = true
+                showingFullscreenStartedMs = SystemClock.elapsedRealtime()
+                Log.d(TAG, "Interstitial shown")
             }
 
             override fun onAdImpression() {
                 _stats.update { it.copy(interstitialImpressions = it.interstitialImpressions + 1) }
+                Log.d(TAG, "Interstitial impression recorded")
             }
 
             override fun onAdDismissedFullScreenContent() {
                 isShowingFullscreen = false
+                showingFullscreenStartedMs = 0L
+                interstitialRetryAttempts = 0
                 preloadFullscreenAd(appContext)
             }
 
             override fun onAdFailedToShowFullScreenContent(adError: AdError) {
                 isShowingFullscreen = false
+                showingFullscreenStartedMs = 0L
+                // Do not burn the 4-minute cooldown when the ad failed to present
+                lastFullscreenShownMs = previousShownMs
+                transitionCountSinceLastAd = previousTransitionCount
                 _stats.update { it.copy(interstitialFailures = it.interstitialFailures + 1) }
                 Log.w(TAG, "Interstitial show failed code=${adError.code}: ${adError.message}")
                 preloadFullscreenAd(appContext)
@@ -776,6 +840,9 @@ object AppAdManager {
         }.isSuccess
         if (!shown) {
             isShowingFullscreen = false
+            showingFullscreenStartedMs = 0L
+            lastFullscreenShownMs = previousShownMs
+            transitionCountSinceLastAd = previousTransitionCount
             _stats.update { it.copy(interstitialFailures = it.interstitialFailures + 1) }
             preloadFullscreenAd(appContext)
         }
@@ -789,21 +856,34 @@ object AppAdManager {
         if (activity == null || activity.isFinishing || activity.isDestroyed) {
             return false
         }
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            val weakAct = WeakReference(activity)
+            mainHandler.post {
+                weakAct.get()?.let { recordTransitionAndMaybeShow(it, nowMs) }
+            }
+            return false
+        }
+        setHostActivity(activity)
         val appContext = activity.applicationContext
         initialize(appContext, nowMs)
 
         val eligible = evaluateLowFrequencyTrigger(nowMs = nowMs, countTransition = true)
         if (!eligible) {
-            preloadFullscreenAd(appContext)
+            if (cachedInterstitial == null && !isLoadingFullscreen && isNetworkAvailable) {
+                preloadFullscreenAd(appContext)
+            }
             return false
         }
 
         val targetUnitId = activeInterstitialAdUnitId()
         val interstitial = cachedInterstitial
-        if (interstitial != null && cachedInterstitialUnitId == targetUnitId) {
+        if (interstitial != null && isCachedInterstitialFresh(targetUnitId, nowMs)) {
             return presentInterstitial(activity, interstitial, nowMs)
         }
 
+        // User is eligible and ready: reset retry backoff so we immediately fetch a fresh ad
+        interstitialRetryAttempts = 0
+        cancelPendingInterstitialRetry()
         preloadFullscreenAd(appContext)
         return false
     }

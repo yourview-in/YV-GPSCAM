@@ -10,6 +10,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
+import `in`.yourview.yvgpscam.camera.ExifGpsWriter
 import `in`.yourview.yvgpscam.data.model.CapturedPhotoEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -17,16 +18,13 @@ import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import kotlin.math.abs
 
 object CloudBackupMediaHelper {
 
     suspend fun readPhotoJpegBytesForDrive(
         context: Context,
-        mediaUri: String
+        mediaUri: String,
+        photoMetadata: CapturedPhotoEntity? = null
     ): Result<ByteArray> = withContext(Dispatchers.IO) {
         runCatching {
             val uri = Uri.parse(mediaUri)
@@ -57,12 +55,34 @@ object CloudBackupMediaHelper {
             val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize.coerceAtLeast(1) }
             val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
                 ?: throw IllegalStateException("Unsupported photo format for backup")
-            try {
+            val bmpW = bmp.width
+            val bmpH = bmp.height
+            val jpegBytes = try {
                 val baos = ByteArrayOutputStream(256 * 1024)
                 bmp.compress(Bitmap.CompressFormat.JPEG, 92, baos)
                 baos.toByteArray()
             } finally {
                 if (!bmp.isRecycled) bmp.recycle()
+            }
+            if (photoMetadata != null) {
+                val address = listOf(photoMetadata.addressLine, photoMetadata.cityState, photoMetadata.country)
+                    .filter { it.isNotBlank() }
+                    .joinToString(", ")
+                ExifGpsWriter.embedExifIntoJpegBytes(
+                    cacheDir = context.cacheDir,
+                    jpegBytes = jpegBytes,
+                    timestampMillis = photoMetadata.capturedAtMillis,
+                    latitude = photoMetadata.latitude,
+                    longitude = photoMetadata.longitude,
+                    altitudeMeters = photoMetadata.altitudeMeters,
+                    compassAzimuth = photoMetadata.compassAzimuth,
+                    addressHeadline = address,
+                    customNote = photoMetadata.customNote,
+                    imageWidth = bmpW,
+                    imageHeight = bmpH
+                )
+            } else {
+                jpegBytes
             }
         }
     }
@@ -168,21 +188,22 @@ object CloudBackupMediaHelper {
     }
 
     private fun populateExif(exif: ExifInterface, backup: DrivePhotoBackup) {
-        val exifDate = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US)
-            .format(Date(backup.capturedAtMillis))
-        exif.setAttribute(ExifInterface.TAG_DATETIME, exifDate)
-        exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, exifDate)
-        exif.setAttribute(ExifInterface.TAG_MAKE, "YVGPSCAM")
-        exif.setAttribute(ExifInterface.TAG_SOFTWARE, "YVGPSCAM Drive Restore")
-        val lat = backup.latitude
-        val lon = backup.longitude
-        if (lat != null && lon != null) {
-            exif.setLatLong(lat, lon)
-            backup.altitudeMeters?.let { alt ->
-                exif.setAltitude(abs(alt))
-                exif.setAttribute(ExifInterface.TAG_GPS_ALTITUDE_REF, if (alt >= 0) "0" else "1")
-            }
-        }
+        val address = listOf(backup.addressLine, backup.cityState, backup.country)
+            .filter { it.isNotBlank() }
+            .joinToString(", ")
+        ExifGpsWriter.applyStandardExifTags(
+            exif = exif,
+            timestampMillis = backup.capturedAtMillis,
+            latitude = backup.latitude,
+            longitude = backup.longitude,
+            altitudeMeters = backup.altitudeMeters,
+            compassAzimuth = backup.compassAzimuth,
+            addressHeadline = address,
+            customNote = backup.customNote,
+            software = "YVGPSCAM Drive Restore",
+            imageWidth = backup.width,
+            imageHeight = backup.height
+        )
     }
 }
 
@@ -190,7 +211,7 @@ class CloudMediaGateway(context: Context) {
     private val appContext = context.applicationContext
 
     suspend fun readJpegBytesForDrive(photo: CapturedPhotoEntity): Result<ByteArray> =
-        CloudBackupMediaHelper.readPhotoJpegBytesForDrive(appContext, photo.mediaUri)
+        CloudBackupMediaHelper.readPhotoJpegBytesForDrive(appContext, photo.mediaUri, photo)
 
     suspend fun restoreDrivePhotoToDevice(
         backup: DrivePhotoBackup,

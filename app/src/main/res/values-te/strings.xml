@@ -16,7 +16,7 @@
     <string name="empty_gallery_title">ఇంకా జియోట్యాగ్ ఫోటోలు లేవు</string>
     <string name="empty_gallery_subtitle">మీ YVGPSCAM ఫీల్డ్ లాగ్‌ను రూపొందించడానికి కెమెరా ట్యాబ్‌లో ఫోటో తీయండి లేదా గ్యాలరీ నుండి ఫోటోను స్టాంప్ చేయండి.</string>
 
-    <string name="camera_collection">సేకరణ</string>
+    <string name="camera_collection">గ్యాలరీ</string>
     <string name="camera_locations">ప్రదేశాలు</string>
     <string name="camera_file_name">ఫైల్ పేరు</string>
     <string name="camera_template">టెంప్లేట్</string>

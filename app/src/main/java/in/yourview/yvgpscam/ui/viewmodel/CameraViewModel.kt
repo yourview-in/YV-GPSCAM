@@ -670,6 +670,25 @@ class CameraViewModel(
         )
     }
 
+    private fun currentCaptureTelemetry(): GpsTelemetry {
+        val live = locationManager.telemetry.value
+        val cfg = stampConfig.value
+        val manual = cfg.selectedManualLocation()
+        if (manual != null) {
+            return live.copy(
+                latitude = manual.latitude,
+                longitude = manual.longitude,
+                addressLine = manual.fullAddress,
+                cityState = manual.shortName,
+                country = "",
+                signalState = GpsSignalState.LOCKED,
+                lastUpdatedMillis = System.currentTimeMillis()
+            )
+        }
+        val combined = telemetry.value
+        return if (combined.latitude != null && combined.longitude != null) combined else live
+    }
+
     fun saveCapturedPhoto(
         jpegBytes: ByteArray,
         isFrontCamera: Boolean,
@@ -679,7 +698,7 @@ class CameraViewModel(
     ) {
         viewModelScope.launch {
             _hudState.update { it.copy(isCapturing = true) }
-            val currentTel = telemetry.value
+            val currentTel = currentCaptureTelemetry()
             val currentCfg = stampConfig.value
             val currentRatio = _hudState.value.aspectRatio
             val mapBmp = obtainCaptureMiniMapBitmap(currentTel, currentCfg)
@@ -741,7 +760,7 @@ class CameraViewModel(
                     statusMessage = "Stamping GPS onto video..."
                 )
             }
-            val currentTel = telemetry.value
+            val currentTel = currentCaptureTelemetry()
             val currentCfg = stampConfig.value
             val mapBmp = obtainCaptureMiniMapBitmap(currentTel, currentCfg)
 
@@ -776,7 +795,7 @@ class CameraViewModel(
     fun stampImportedPhoto(sourceUri: Uri) {
         viewModelScope.launch {
             _hudState.update { it.copy(isCapturing = true) }
-            val currentTel = telemetry.value
+            val currentTel = currentCaptureTelemetry()
             val currentCfg = stampConfig.value
             val mapBmp = obtainCaptureMiniMapBitmap(currentTel, currentCfg)
 

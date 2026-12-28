@@ -16,7 +16,7 @@
     <string name="empty_gallery_title">Aucune photo géolocalisée</string>
     <string name="empty_gallery_subtitle">Prenez une photo dans l\'onglet Caméra ou estampillez une photo existante pour créer votre journal YVGPSCAM.</string>
 
-    <string name="camera_collection">Collection</string>
+    <string name="camera_collection">Galerie</string>
     <string name="camera_locations">Lieux</string>
     <string name="camera_file_name">Nom fichier</string>
     <string name="camera_template">Modèle</string>

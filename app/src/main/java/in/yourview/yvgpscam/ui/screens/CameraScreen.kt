@@ -2403,14 +2403,14 @@ fun CameraScreen(
                             }
                             AsyncImage(
                                 model = thumbReq,
-                                contentDescription = "Open latest capture collection",
+                                contentDescription = "Open latest capture gallery",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.Collections,
-                                contentDescription = "Open photo collection",
+                                contentDescription = "Open photo gallery",
                                 tint = Color.White,
                                 modifier = Modifier.size(metrics.podIconSize)
                             )

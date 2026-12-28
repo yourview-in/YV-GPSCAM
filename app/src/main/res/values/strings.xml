@@ -16,7 +16,7 @@
     <string name="empty_gallery_title">No Geotagged Photos Yet</string>
     <string name="empty_gallery_subtitle">Capture a photo in the Camera tab or stamp an existing photo from your gallery to build your YVGPSCAM field log.</string>
 
-    <string name="camera_collection">Collection</string>
+    <string name="camera_collection">Gallery</string>
     <string name="camera_locations">Locations</string>
     <string name="camera_file_name">File Name</string>
     <string name="camera_template">Template</string>

@@ -16,7 +16,7 @@
     <string name="empty_gallery_title">अभी कोई जियोटैग फोटो नहीं है</string>
     <string name="empty_gallery_subtitle">अपना YVGPSCAM फ़ील्ड लॉग बनाने के लिए कैमरा टैब में फोटो खींचें या गैलरी से फोटो स्टैम्प करें।</string>
 
-    <string name="camera_collection">संग्रह</string>
+    <string name="camera_collection">गैलरी</string>
     <string name="camera_locations">स्थान</string>
     <string name="camera_file_name">फ़ाइल नाम</string>
     <string name="camera_template">टेम्पलेट</string>

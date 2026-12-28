@@ -28,19 +28,35 @@ fun applyAppImmersiveFullScreen(
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val params = window.attributes
-            params.layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            window.attributes = params
+            val desiredMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            if (params.layoutInDisplayCutoutMode != desiredMode) {
+                params.layoutInDisplayCutoutMode = desiredMode
+                window.attributes = params
+            }
         }
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.isAppearanceLightStatusBars = !isDarkTheme
-        controller.isAppearanceLightNavigationBars = !isDarkTheme
-        if (immersive) {
-            controller.hide(WindowInsetsCompat.Type.systemBars())
+        val decor = window.decorView
+        val applyBars = Runnable {
+            runCatching {
+                val controller = WindowCompat.getInsetsController(window, decor)
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (controller.isAppearanceLightStatusBars != !isDarkTheme) {
+                    controller.isAppearanceLightStatusBars = !isDarkTheme
+                }
+                if (controller.isAppearanceLightNavigationBars != !isDarkTheme) {
+                    controller.isAppearanceLightNavigationBars = !isDarkTheme
+                }
+                if (immersive) {
+                    controller.hide(WindowInsetsCompat.Type.systemBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+        }
+        if (decor.isAttachedToWindow) {
+            applyBars.run()
         } else {
-            controller.show(WindowInsetsCompat.Type.systemBars())
+            decor.post(applyBars)
         }
     }
 }

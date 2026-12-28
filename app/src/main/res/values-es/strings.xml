@@ -16,7 +16,7 @@
     <string name="empty_gallery_title">Aún no hay fotos geoetiquetadas</string>
     <string name="empty_gallery_subtitle">Captura una foto en la pestaña Cámara o sella una imagen de tu galería para crear tu registro YVGPSCAM.</string>
 
-    <string name="camera_collection">Colección</string>
+    <string name="camera_collection">Galería</string>
     <string name="camera_locations">Lugares</string>
     <string name="camera_file_name">Archivo</string>
     <string name="camera_template">Plantilla</string>

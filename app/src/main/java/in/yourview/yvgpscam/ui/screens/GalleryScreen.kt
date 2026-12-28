@@ -411,7 +411,7 @@ fun GalleryScreen(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Collection",
+                                        text = stringResource(R.string.nav_gallery),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontSize = if (isCompact) 14.sp else 16.sp,
                                         fontWeight = FontWeight.Bold,

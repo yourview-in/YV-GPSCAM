@@ -117,6 +117,8 @@ class AppUpdateCoordinator(
 
     private var listenerRegistered = false
     private var lastAutoCheckMillis = 0L
+    private var isPlayFlowInFlight = false
+    private var userCancelledCurrentPlayFlowVersion = -1
 
     private val installStateListener = InstallStateUpdatedListener { state ->
         when (state.installStatus()) {
@@ -130,33 +132,38 @@ class AppUpdateCoordinator(
                 )
             }
             InstallStatus.DOWNLOADED -> {
+                isPlayFlowInFlight = false
                 val updated = (_updateState.value ?: AppUpdateInfoState(
                     currentVersionName = BuildConfig.VERSION_NAME,
                     currentVersionCode = BuildConfig.VERSION_CODE,
                     availableVersionCode = BuildConfig.VERSION_CODE + 1,
                     availableVersionLabel = "Latest",
+                    isImmediateRequired = true,
                     isDownloaded = true
                 )).copy(
                     isDownloading = false,
                     downloadProgressPercent = 100,
                     isDownloaded = true,
+                    isImmediateRequired = true,
                     statusDetail = "Download complete — installing and restarting app..."
                 )
                 _updateState.value = updated
-                if (_autoOpenAfterUpdateEnabled.value) {
-                    prefs.edit().putBoolean(KEY_PENDING_AUTO_RELAUNCH, true).apply()
-                    completeFlexibleUpdate()
-                }
+                // Always auto-complete mandatory or auto-open updates so user lands on latest version immediately
+                prefs.edit().putBoolean(KEY_PENDING_AUTO_RELAUNCH, true).apply()
+                completeFlexibleUpdate()
             }
             InstallStatus.INSTALLED -> {
+                isPlayFlowInFlight = false
+                userCancelledCurrentPlayFlowVersion = -1
                 _updateState.value = null
                 unregisterListenerIfNeeded()
             }
             InstallStatus.FAILED, InstallStatus.CANCELED -> {
+                isPlayFlowInFlight = false
                 _updateState.value = _updateState.value?.copy(
                     isDownloading = false,
                     downloadProgressPercent = null,
-                    statusDetail = "Update paused. Tap Update Now to retry."
+                    statusDetail = "Update required to continue. Tap Update Now to retry."
                 )
             }
             else -> Unit
@@ -243,6 +250,8 @@ class AppUpdateCoordinator(
         forceShowIfDismissed: Boolean = false,
         fromResume: Boolean = false,
         pushNotificationIfFound: Boolean = false,
+        hostActivity: Activity? = null,
+        launcher: ActivityResultLauncher<IntentSenderRequest>? = null,
         onUpToDate: () -> Unit = {}
     ) {
         val now = System.currentTimeMillis()
@@ -269,39 +278,49 @@ class AppUpdateCoordinator(
                             currentVersionCode = installed.versionCode,
                             availableVersionCode = info.availableVersionCode(),
                             availableVersionLabel = "Build ${info.availableVersionCode()}",
+                            isImmediateRequired = true,
                             isDownloaded = true,
-                            statusDetail = "Download complete — ready to install & reopen app.",
+                            statusDetail = "Download complete — installing & restarting app.",
                             playAppUpdateInfo = info
                         )
                         _updateState.value = downloadedState
                         if (pushNotificationIfFound) {
                             pushUpdateNotificationIfNeeded(downloadedState)
                         }
+                        if (hostActivity != null) {
+                            completeFlexibleUpdate()
+                        }
                         return@addOnSuccessListener
                     }
 
                     if (info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE) {
                         val availableCode = info.availableVersionCode()
-                        val staleness = info.clientVersionStalenessDays() ?: 0
                         val immediateAllowed = info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE)
                         val flexibleAllowed = info.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE)
                         if (immediateAllowed || flexibleAllowed) {
                             _isChecking.value = false
-                            val dismissedCode = prefs.getInt(KEY_DISMISSED_VERSION_CODE, -1)
-                            val isMandatory = staleness >= MANDATORY_STALENESS_DAYS && immediateAllowed
+                            val isMandatory = MANDATORY_STALENESS_DAYS <= 0 ||
+                                (info.clientVersionStalenessDays() ?: 0) >= MANDATORY_STALENESS_DAYS
                             val updateObj = AppUpdateInfoState(
                                 currentVersionName = installed.versionName,
                                 currentVersionCode = installed.versionCode,
                                 availableVersionCode = availableCode,
                                 availableVersionLabel = "Build $availableCode",
+                                releaseNotes = MANDATORY_UPDATE_MESSAGE,
                                 isImmediateRequired = isMandatory,
                                 playAppUpdateInfo = info
                             )
-                            if (forceShowIfDismissed || isMandatory || dismissedCode != availableCode) {
-                                _updateState.value = updateObj
-                            }
+                            _updateState.value = updateObj
                             if (pushNotificationIfFound) {
                                 pushUpdateNotificationIfNeeded(updateObj)
+                            }
+                            if (hostActivity != null &&
+                                launcher != null &&
+                                immediateAllowed &&
+                                !isPlayFlowInFlight &&
+                                userCancelledCurrentPlayFlowVersion != availableCode
+                            ) {
+                                launchPlayUpdateFlow(manager, info, AppUpdateType.IMMEDIATE, launcher, updateObj)
                             }
                             return@addOnSuccessListener
                         }
@@ -377,22 +396,54 @@ class AppUpdateCoordinator(
                                 currentVersionCode = installed.versionCode,
                                 availableVersionCode = info.availableVersionCode(),
                                 availableVersionLabel = "Build ${info.availableVersionCode()}",
+                                isImmediateRequired = true,
                                 playAppUpdateInfo = info
                             )).copy(
+                                isImmediateRequired = true,
                                 isDownloaded = true,
                                 isDownloading = false,
                                 downloadProgressPercent = 100,
-                                statusDetail = "Download complete — ready to install & reopen app.",
+                                statusDetail = "Download complete — installing & reopening app.",
                                 playAppUpdateInfo = info
                             )
+                            completeFlexibleUpdate()
                         }
                         info.updateAvailability() == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS -> {
-                            runCatching {
-                                manager.startUpdateFlowForResult(
-                                    info,
-                                    launcher,
-                                    AppUpdateOptions.defaultOptions(AppUpdateType.IMMEDIATE)
+                            val resumeState = (_updateState.value ?: AppUpdateInfoState(
+                                currentVersionName = installed.versionName,
+                                currentVersionCode = installed.versionCode,
+                                availableVersionCode = info.availableVersionCode(),
+                                availableVersionLabel = "Build ${info.availableVersionCode()}",
+                                releaseNotes = MANDATORY_UPDATE_MESSAGE,
+                                isImmediateRequired = true,
+                                playAppUpdateInfo = info
+                            )).copy(isImmediateRequired = true, playAppUpdateInfo = info)
+                            _updateState.value = resumeState
+                            if (!isPlayFlowInFlight) {
+                                launchPlayUpdateFlow(manager, info, AppUpdateType.IMMEDIATE, launcher, resumeState)
+                            }
+                        }
+                        info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE -> {
+                            val availableCode = info.availableVersionCode()
+                            val immediateAllowed = info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE)
+                            val flexibleAllowed = info.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE)
+                            if (immediateAllowed || flexibleAllowed) {
+                                val updateObj = AppUpdateInfoState(
+                                    currentVersionName = installed.versionName,
+                                    currentVersionCode = installed.versionCode,
+                                    availableVersionCode = availableCode,
+                                    availableVersionLabel = "Build $availableCode",
+                                    releaseNotes = MANDATORY_UPDATE_MESSAGE,
+                                    isImmediateRequired = true,
+                                    playAppUpdateInfo = info
                                 )
+                                _updateState.value = updateObj
+                                if (immediateAllowed &&
+                                    !isPlayFlowInFlight &&
+                                    userCancelledCurrentPlayFlowVersion != availableCode
+                                ) {
+                                    launchPlayUpdateFlow(manager, info, AppUpdateType.IMMEDIATE, launcher, updateObj)
+                                }
                             }
                         }
                     }
@@ -400,7 +451,60 @@ class AppUpdateCoordinator(
             }
         }
         if (_autoPushEnabled.value) {
-            checkForUpdates(fromResume = true)
+            checkForUpdates(fromResume = true, hostActivity = activity, launcher = launcher)
+        }
+    }
+
+    private fun launchPlayUpdateFlow(
+        manager: AppUpdateManager,
+        playInfo: AppUpdateInfo,
+        updateType: Int,
+        launcher: ActivityResultLauncher<IntentSenderRequest>,
+        current: AppUpdateInfoState
+    ): Boolean {
+        if (updateType == AppUpdateType.FLEXIBLE && !listenerRegistered) {
+            manager.registerListener(installStateListener)
+            listenerRegistered = true
+        }
+        val started = runCatching {
+            manager.startUpdateFlowForResult(
+                playInfo,
+                launcher,
+                AppUpdateOptions.defaultOptions(updateType)
+            )
+        }.getOrDefault(false)
+        if (started) {
+            isPlayFlowInFlight = true
+            _updateState.value = current.copy(
+                isDownloading = updateType == AppUpdateType.FLEXIBLE,
+                statusDetail = if (updateType == AppUpdateType.IMMEDIATE) {
+                    "Opening Google Play update..."
+                } else {
+                    "Downloading update in background..."
+                }
+            )
+        } else {
+            isPlayFlowInFlight = false
+        }
+        return started
+    }
+
+    fun onUpdateFlowResult(resultCode: Int) {
+        isPlayFlowInFlight = false
+        val current = _updateState.value ?: return
+        if (resultCode == Activity.RESULT_OK) {
+            userCancelledCurrentPlayFlowVersion = -1
+            return
+        }
+        if (current.isImmediateRequired) {
+            userCancelledCurrentPlayFlowVersion = current.availableVersionCode
+            _updateState.value = current.copy(
+                isDownloading = false,
+                downloadProgressPercent = null,
+                statusDetail = "This update is required to continue using YVGPSCAM."
+            )
+        } else {
+            dismissUpdateForNow()
         }
     }
 
@@ -417,34 +521,20 @@ class AppUpdateCoordinator(
             return
         }
 
-        if (_autoOpenAfterUpdateEnabled.value) {
+        userCancelledCurrentPlayFlowVersion = -1
+        if (_autoOpenAfterUpdateEnabled.value || current.isImmediateRequired) {
             prefs.edit().putBoolean(KEY_PENDING_AUTO_RELAUNCH, true).apply()
         }
 
         if (manager != null && playInfo != null) {
-            // Prefer IMMEDIATE when allowed so Play handles in-app download, install & auto-restart seamlessly;
-            // otherwise use FLEXIBLE with live progress and auto-complete on DOWNLOADED.
+            // Always prefer IMMEDIATE blocking update from Google Play so users are updated immediately;
+            // fall back to FLEXIBLE auto-install only if Play reports IMMEDIATE is unavailable.
             val updateType = when {
                 playInfo.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE) -> AppUpdateType.IMMEDIATE
                 playInfo.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE) -> AppUpdateType.FLEXIBLE
                 else -> AppUpdateType.IMMEDIATE
             }
-            if (updateType == AppUpdateType.FLEXIBLE && !listenerRegistered) {
-                manager.registerListener(installStateListener)
-                listenerRegistered = true
-            }
-            val started = runCatching {
-                manager.startUpdateFlowForResult(
-                    playInfo,
-                    launcher,
-                    AppUpdateOptions.defaultOptions(updateType)
-                )
-            }.getOrDefault(false)
-            if (started) {
-                _updateState.value = current.copy(
-                    isDownloading = true,
-                    statusDetail = "Downloading and installing update in app..."
-                )
+            if (launchPlayUpdateFlow(manager, playInfo, updateType, launcher, current)) {
                 return
             }
         }
@@ -453,9 +543,7 @@ class AppUpdateCoordinator(
     }
 
     fun completeFlexibleUpdate() {
-        if (_autoOpenAfterUpdateEnabled.value) {
-            prefs.edit().putBoolean(KEY_PENDING_AUTO_RELAUNCH, true).apply()
-        }
+        prefs.edit().putBoolean(KEY_PENDING_AUTO_RELAUNCH, true).apply()
         runCatching { appUpdateManager?.completeUpdate() }
         _updateState.value = null
         unregisterListenerIfNeeded()
@@ -498,7 +586,7 @@ class AppUpdateCoordinator(
                 return null
             }
 
-            val mandatory = root.optBoolean("mandatory", false)
+            val mandatory = root.optBoolean("mandatory", true)
             val dismissedCode = prefs.getInt(KEY_DISMISSED_VERSION_CODE, -1)
             val dismissedName = prefs.getString(KEY_DISMISSED_VERSION_NAME, "").orEmpty()
             val alreadyDismissed = (remoteCode > 0 && dismissedCode == remoteCode) &&
@@ -651,7 +739,9 @@ class AppUpdateCoordinator(
         internal const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
         internal const val KEY_LAST_SEEN_VERSION_NAME = "last_seen_version_name"
         private const val KEY_MANIFEST_FEED_URL = "manifest_feed_url"
-        private const val MANDATORY_STALENESS_DAYS = 7
+        private const val MANDATORY_STALENESS_DAYS = 0
+        private const val MANDATORY_UPDATE_MESSAGE =
+            "A new version of YVGPSCAM is available on Google Play. Please update now to continue using the app with the latest GPS fixes, features, and security improvements."
         private const val AUTO_CHECK_THROTTLE_MS = 30_000L
         private const val JOB_ID_PERIODIC_UPDATE = 9402
         private const val UPDATE_NOTIFICATION_ID = 9403

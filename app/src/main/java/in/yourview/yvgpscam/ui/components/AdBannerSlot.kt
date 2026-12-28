@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +59,12 @@ object AdSlotConfig {
     const val BANNER_AD_UNIT_ID = AppAdManager.BANNER_AD_UNIT_ID
     const val INTERSTITIAL_AD_UNIT_ID = AppAdManager.INTERSTITIAL_AD_UNIT_ID
 }
+
+/**
+ * Allows overlaying screens (such as WelcomeScreen) to own the warm shared banner AdView
+ * without hidden screens underneath (such as CameraScreen) stealing it during frame 0.
+ */
+val LocalBannerSlotActive = compositionLocalOf { true }
 
 internal fun resolveFallbackBannerHeightDp(widthDp: Int): Dp = when {
     widthDp >= 728 -> 90.dp
@@ -96,6 +103,7 @@ fun AdBannerSlot(
     val isAdsSdkReady by AppAdManager.sdkReady.collectAsStateWithLifecycle()
     val bannerState by AppAdManager.bannerState.collectAsStateWithLifecycle()
     val bannerHeightPx by AppAdManager.bannerHeightPx.collectAsStateWithLifecycle()
+    val isSlotActive = LocalBannerSlotActive.current
 
     val ownerToken = remember(placementId) { "${placementId}_${UUID.randomUUID()}" }
     var hostFrameRef by remember(ownerToken) { mutableStateOf<FrameLayout?>(null) }
@@ -146,10 +154,10 @@ fun AdBannerSlot(
             }
         }
 
-        // Attach/re-adapt whenever SDK readiness, activity, or available width changes
-        LaunchedEffect(isAdsSdkReady, hostActivity, hasValidWidth, effectiveWidthDp, hostFrameRef, ownerToken) {
+        // Attach/re-adapt only when this slot is active and SDK/activity/width/frame changes
+        LaunchedEffect(isSlotActive, isAdsSdkReady, hostActivity, hasValidWidth, effectiveWidthDp, hostFrameRef, ownerToken) {
             val host = hostFrameRef
-            if (!isInspectionMode && isAdsSdkReady && hostActivity != null && hasValidWidth && host != null) {
+            if (isSlotActive && !isInspectionMode && isAdsSdkReady && hostActivity != null && hasValidWidth && host != null) {
                 AppAdManager.attachBannerToContainer(
                     container = host,
                     ownerToken = ownerToken,
@@ -223,7 +231,7 @@ fun AdBannerSlot(
                     )
                 }
 
-                if (!isInspectionMode && isAdsSdkReady && hostActivity != null && hasValidWidth) {
+                if (isSlotActive && !isInspectionMode && isAdsSdkReady && hostActivity != null && hasValidWidth) {
                     AndroidView(
                         factory = { ctx ->
                             FrameLayout(ctx).apply {
@@ -238,12 +246,6 @@ fun AdBannerSlot(
                             if (hostFrameRef !== frame) {
                                 hostFrameRef = frame
                             }
-                            AppAdManager.attachBannerToContainer(
-                                container = frame,
-                                ownerToken = ownerToken,
-                                activity = hostActivity,
-                                requestedWidthDp = effectiveWidthDp
-                            )
                         },
                         modifier = Modifier
                             .fillMaxWidth()

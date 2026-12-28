@@ -145,8 +145,8 @@ fun HelpAndSupportDialog(
             "Locations & Custom File Names" to
                 "• Locations: Switch between Live GPS and saved Manual Locations for pre-site testing or indoor documentation.\n" +
                 "• File Name: Reorder timestamp, sequence number, YVGPSCAM prefix, city, coordinates, or Plus Code segments saved to Pictures/YVGPSCAM.",
-            "Collection, Map & PDF Reports" to
-                "• Collection: Browse Grid, List, or Multi-Photo Map view, filter by date or search address/note, and long-press items to batch Rename, Share, Delete, or compile PDF Reports.\n" +
+            "Gallery, Map & PDF Reports" to
+                "• Gallery: Browse Grid, List, or Multi-Photo Map view, filter by date or search address/note, and long-press items to batch Rename, Share, Delete, or compile PDF Reports.\n" +
                 "• Image on Map & Offline Maps: Inspect pinned captures on an interactive map and download regional tiles for zero-network field work.",
             "Google Drive Backup & Appearance" to
                 "• Drive: Sign in with Google to enable automatic background backup and restore in your YVGPSCam Drive folder.\n" +

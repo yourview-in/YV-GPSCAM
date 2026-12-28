@@ -238,4 +238,66 @@ class AppUpdateTest {
         composeRule.onNodeWithText("1.1.15 (B15)").assertIsDisplayed()
         composeRule.onNodeWithText("Downloading update (64%)...").assertIsDisplayed()
     }
+
+    @Test
+    fun `manifest updates default to mandatory and cannot be dismissed or cleared on cancel`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val coordinator = AppUpdateCoordinator(context)
+
+        val mandatoryManifest = """
+            {
+              "versionCode": 9999,
+              "versionName": "9.9.9",
+              "releaseNotes": "Critical update"
+            }
+        """.trimIndent()
+        val state = coordinator.evaluateManifestJson(
+            manifestJson = mandatoryManifest,
+            currentVersionCode = 1002,
+            currentVersionName = "1.1.1002",
+            forceShow = false
+        )
+        assertNotNull(state)
+        assertTrue("Expected updates to default to mandatory", state!!.isImmediateRequired)
+
+        // Attempting to dismiss a mandatory update must keep it active
+        coordinator.dismissUpdateForNow()
+        assertNotNull(coordinator.updateState.value)
+
+        // Cancelling the Play flow must NOT clear mandatory update state
+        coordinator.onUpdateFlowResult(android.app.Activity.RESULT_CANCELED)
+        val afterCancel = coordinator.updateState.value
+        assertNotNull(afterCancel)
+        assertTrue(afterCancel!!.isImmediateRequired)
+        assertFalse(afterCancel.isDownloading)
+        assertTrue(afterCancel.statusDetail.orEmpty().contains("required", ignoreCase = true))
+
+        coordinator.dispose()
+    }
+
+    @Test
+    fun `AppUpdateDialog hides Later button and shows UPDATE REQUIRED badge when mandatory`() {
+        composeRule.setContent {
+            YvGpsCamTheme {
+                AppUpdateDialog(
+                    updateState = AppUpdateInfoState(
+                        currentVersionName = "1.1.1002",
+                        currentVersionCode = 1002,
+                        availableVersionCode = 1005,
+                        availableVersionLabel = "Build 1005",
+                        isImmediateRequired = true
+                    ),
+                    onUpdateNow = {},
+                    onRestartToInstall = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("update_popup_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("UPDATE REQUIRED").assertIsDisplayed()
+        composeRule.onNodeWithText("Update Required").assertIsDisplayed()
+        composeRule.onNodeWithTag("update_popup_later_button").assertDoesNotExist()
+    }
 }

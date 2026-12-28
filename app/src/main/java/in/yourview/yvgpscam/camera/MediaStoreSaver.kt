@@ -80,21 +80,29 @@ class MediaStoreSaver(
             if (cropped !== decoded) decoded.recycle()
 
             val now = System.currentTimeMillis()
-            val fileName = buildCustomFileName(config, telemetry, now)
+            val effectiveTelemetry = enrichTelemetryFromSourceExif(
+                telemetry = telemetry,
+                sourceLatLong = ExifGpsWriter.readLatLongFromBytes(jpegBytes),
+                sourceAltitude = ExifGpsWriter.readAltitudeFromBytes(jpegBytes)
+            )
+            val fileName = buildCustomFileName(config, effectiveTelemetry, now)
 
             if (config.autoSaveOriginalPhoto) {
                 runCatching {
                     saveBitmapUnstampedOriginal(
                         bitmap = cropped,
                         fileName = "ORIG_$fileName",
-                        jpegQuality = config.photoQuality.jpegQuality
+                        jpegQuality = config.photoQuality.jpegQuality,
+                        telemetry = effectiveTelemetry,
+                        config = config,
+                        timestampMillis = now
                     )
                 }
             }
 
             val stamped = stampRenderer.stampBitmap(
                 source = cropped,
-                telemetry = telemetry,
+                telemetry = effectiveTelemetry,
                 config = config,
                 miniMapBitmap = miniMapBitmap,
                 capturedAtMillis = now,
@@ -103,7 +111,7 @@ class MediaStoreSaver(
                 mutateInPlace = true
             )
             if (stamped !== cropped) cropped.recycle()
-            persistStampedBitmap(stamped, telemetry, config, fileName, now)
+            persistStampedBitmap(stamped, effectiveTelemetry, config, fileName, now)
         }
     }
 
@@ -120,18 +128,39 @@ class MediaStoreSaver(
             )
                 ?: throw IllegalStateException("Unable to decode selected image")
             val now = System.currentTimeMillis()
-            val fileName = buildCustomFileName(config, telemetry, now)
+            val effectiveTelemetry = enrichTelemetryFromSourceExif(
+                telemetry = telemetry,
+                sourceLatLong = ExifGpsWriter.readLatLongFromUri(context, sourceUri),
+                sourceAltitude = ExifGpsWriter.readAltitudeFromUri(context, sourceUri)
+            )
+            val fileName = buildCustomFileName(config, effectiveTelemetry, now)
             val stamped = stampRenderer.stampBitmap(
                 source = decoded,
-                telemetry = telemetry,
+                telemetry = effectiveTelemetry,
                 config = config,
                 miniMapBitmap = miniMapBitmap,
                 capturedAtMillis = now,
                 mutateInPlace = true
             )
             if (stamped !== decoded) decoded.recycle()
-            persistStampedBitmap(stamped, telemetry, config, fileName, now)
+            persistStampedBitmap(stamped, effectiveTelemetry, config, fileName, now)
         }
+    }
+
+    private fun enrichTelemetryFromSourceExif(
+        telemetry: GpsTelemetry,
+        sourceLatLong: DoubleArray?,
+        sourceAltitude: Double?
+    ): GpsTelemetry {
+        val hasLive = ExifGpsWriter.hasValidCoordinates(telemetry.latitude, telemetry.longitude)
+        if (hasLive) return telemetry
+        val lat = sourceLatLong?.getOrNull(0) ?: return telemetry
+        val lon = sourceLatLong.getOrNull(1) ?: return telemetry
+        return telemetry.copy(
+            latitude = lat,
+            longitude = lon,
+            altitudeMeters = telemetry.altitudeMeters ?: sourceAltitude
+        )
     }
 
     @OptIn(UnstableApi::class)
@@ -472,13 +501,34 @@ class MediaStoreSaver(
     private fun saveBitmapUnstampedOriginal(
         bitmap: Bitmap,
         fileName: String,
-        jpegQuality: Int
+        jpegQuality: Int,
+        telemetry: GpsTelemetry,
+        config: StampConfig,
+        timestampMillis: Long
     ) {
+        val rawBaos = ByteArrayOutputStream(256 * 1024)
+        bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(75, 98), rawBaos)
+        val rawBytes = rawBaos.toByteArray()
+        val taggedBytes = embedExifIntoJpegBytes(
+            jpegBytes = rawBytes,
+            telemetry = telemetry,
+            config = config,
+            timestamp = timestampMillis,
+            imageWidth = bitmap.width,
+            imageHeight = bitmap.height
+        )
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val nowSec = timestampMillis / 1000L
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                 put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/YVGPSCAM/Originals")
+                put(MediaStore.Images.Media.DATE_TAKEN, timestampMillis)
+                put(MediaStore.Images.Media.DATE_ADDED, nowSec)
+                put(MediaStore.Images.Media.DATE_MODIFIED, nowSec)
+                if (bitmap.width > 0) put(MediaStore.Images.Media.WIDTH, bitmap.width)
+                if (bitmap.height > 0) put(MediaStore.Images.Media.HEIGHT, bitmap.height)
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
@@ -487,13 +537,20 @@ class MediaStoreSaver(
             try {
                 resolver.openOutputStream(insertedUri)?.use { out ->
                     BufferedOutputStream(out, STREAM_BUFFER_BYTES).use { buffered ->
-                        bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, buffered)
+                        buffered.write(taggedBytes)
                         buffered.flush()
                     }
                 }
+                if (taggedBytes === rawBytes) {
+                    writeExifToUri(insertedUri, telemetry, config, timestampMillis, bitmap.width, bitmap.height)
+                }
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                values.put(MediaStore.Images.Media.DATE_MODIFIED, System.currentTimeMillis() / 1000L)
                 resolver.update(insertedUri, values, null, null)
+                runCatching {
+                    resolver.notifyChange(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, null)
+                }
                 completed = true
             } finally {
                 if (!completed) {
@@ -506,8 +563,19 @@ class MediaStoreSaver(
             }
             val outFile = File(dir, fileName)
             BufferedOutputStream(FileOutputStream(outFile), STREAM_BUFFER_BYTES).use { fos ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, fos)
+                fos.write(taggedBytes)
                 fos.flush()
+            }
+            if (taggedBytes === rawBytes) {
+                writeExifToFile(outFile, telemetry, config, timestampMillis, bitmap.width, bitmap.height)
+            }
+            runCatching {
+                MediaScannerConnection.scanFile(
+                    context.applicationContext,
+                    arrayOf(outFile.absolutePath),
+                    arrayOf("image/jpeg"),
+                    null
+                )
             }
         }
     }
@@ -522,9 +590,16 @@ class MediaStoreSaver(
         val width = stamped.width
         val height = stamped.height
         val encodedBytes = compressBitmapForTargetSize(stamped, config)
-        // Embed EXIF GPS Lat/Long into a writable temp JPEG first so every Android version & OEM
-        // preserves full GPS coordinates, altitude, direction, and timestamp reliably.
-        val exifTaggedBytes = embedExifIntoJpegBytes(encodedBytes, telemetry, config, now)
+        // Embed standards-compliant EXIF GPS Lat/Long into a writable temp JPEG first so every
+        // Android version, OEM, GIS tool, and web upload portal reads full GPS metadata reliably.
+        val exifTaggedBytes = embedExifIntoJpegBytes(
+            jpegBytes = encodedBytes,
+            telemetry = telemetry,
+            config = config,
+            timestamp = now,
+            imageWidth = width,
+            imageHeight = height
+        )
 
         val uri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val nowSec = now / 1000L
@@ -554,7 +629,7 @@ class MediaStoreSaver(
 
                 // If temp-file EXIF embedding was skipped for any reason, fallback to fd write
                 if (exifTaggedBytes === encodedBytes) {
-                    writeExifToUri(insertedUri, telemetry, config, now)
+                    writeExifToUri(insertedUri, telemetry, config, now, width, height)
                 }
 
                 values.clear()
@@ -581,7 +656,7 @@ class MediaStoreSaver(
                 fos.flush()
             }
             if (exifTaggedBytes === encodedBytes) {
-                writeExifToFile(outFile, telemetry, config, now)
+                writeExifToFile(outFile, telemetry, config, now, width, height)
             }
             runCatching {
                 MediaScannerConnection.scanFile(
@@ -652,31 +727,44 @@ class MediaStoreSaver(
         jpegBytes: ByteArray,
         telemetry: GpsTelemetry,
         config: StampConfig,
-        timestamp: Long
-    ): ByteArray {
-        val tempFile = File.createTempFile("yvgpscam_exif_", ".jpg", context.cacheDir)
-        return try {
-            FileOutputStream(tempFile).use { fos ->
-                fos.write(jpegBytes)
-                fos.flush()
-            }
-            val exif = ExifInterface(tempFile)
-            applyExifTags(exif, telemetry, config, timestamp)
-            exif.saveAttributes()
-            tempFile.readBytes()
-        } catch (err: Throwable) {
-            Log.w("MediaStoreSaver", "Temp-file EXIF embed failed; falling back to stream fd", err)
-            jpegBytes
-        } finally {
-            runCatching { tempFile.delete() }
-        }
-    }
+        timestamp: Long,
+        imageWidth: Int = 0,
+        imageHeight: Int = 0
+    ): ByteArray = ExifGpsWriter.embedExifIntoJpegBytes(
+        cacheDir = context.cacheDir,
+        jpegBytes = jpegBytes,
+        timestampMillis = timestamp,
+        latitude = telemetry.latitude,
+        longitude = telemetry.longitude,
+        altitudeMeters = telemetry.altitudeMeters,
+        compassAzimuth = telemetry.compassAzimuth,
+        addressHeadline = telemetry.displayHeadlineAddress,
+        customNote = config.customNote,
+        software = "YVGPSCAM ${BuildConfig.VERSION_NAME}",
+        model = Build.MODEL ?: "Android GPS Camera",
+        imageWidth = imageWidth,
+        imageHeight = imageHeight
+    )
 
-    private fun writeExifToUri(uri: Uri, telemetry: GpsTelemetry, config: StampConfig, timestamp: Long) {
+    private fun writeExifToUri(
+        uri: Uri,
+        telemetry: GpsTelemetry,
+        config: StampConfig,
+        timestamp: Long,
+        imageWidth: Int = 0,
+        imageHeight: Int = 0
+    ) {
         runCatching {
             context.contentResolver.openFileDescriptor(uri, "rw")?.use { pfd ->
                 val exif = ExifInterface(pfd.fileDescriptor)
-                applyExifTags(exif, telemetry, config, timestamp)
+                ExifGpsWriter.applyStandardExifTags(
+                    exif = exif,
+                    telemetry = telemetry,
+                    config = config,
+                    timestampMillis = timestamp,
+                    imageWidth = imageWidth,
+                    imageHeight = imageHeight
+                )
                 exif.saveAttributes()
             }
         }.onFailure { err ->
@@ -684,60 +772,27 @@ class MediaStoreSaver(
         }
     }
 
-    private fun writeExifToFile(file: File, telemetry: GpsTelemetry, config: StampConfig, timestamp: Long) {
+    private fun writeExifToFile(
+        file: File,
+        telemetry: GpsTelemetry,
+        config: StampConfig,
+        timestamp: Long,
+        imageWidth: Int = 0,
+        imageHeight: Int = 0
+    ) {
         runCatching {
             val exif = ExifInterface(file)
-            applyExifTags(exif, telemetry, config, timestamp)
+            ExifGpsWriter.applyStandardExifTags(
+                exif = exif,
+                telemetry = telemetry,
+                config = config,
+                timestampMillis = timestamp,
+                imageWidth = imageWidth,
+                imageHeight = imageHeight
+            )
             exif.saveAttributes()
         }.onFailure { err ->
             Log.w("MediaStoreSaver", "Failed to write EXIF to file", err)
-        }
-    }
-
-    private fun applyExifTags(
-        exif: ExifInterface,
-        telemetry: GpsTelemetry,
-        config: StampConfig,
-        timestamp: Long
-    ) {
-        val exifDate = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).format(Date(timestamp))
-        exif.setAttribute(ExifInterface.TAG_DATETIME, exifDate)
-        exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, exifDate)
-        exif.setAttribute(ExifInterface.TAG_MAKE, "YVGPSCAM")
-        exif.setAttribute(ExifInterface.TAG_MODEL, Build.MODEL ?: "Android GPS Camera")
-        exif.setAttribute(ExifInterface.TAG_SOFTWARE, "YVGPSCAM ${BuildConfig.VERSION_NAME}")
-
-        val descParts = listOfNotNull(
-            telemetry.displayHeadlineAddress.takeIf { it.isNotBlank() },
-            config.customNote.takeIf { it.isNotBlank() }
-        )
-        if (descParts.isNotEmpty()) {
-            exif.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, descParts.joinToString(" | "))
-        }
-
-        val lat = telemetry.latitude
-        val lon = telemetry.longitude
-        if (lat != null && lon != null && lat.isFinite() && lon.isFinite()) {
-            exif.setLatLong(lat, lon)
-            val utc = TimeZone.getTimeZone("UTC")
-            val gpsDate = SimpleDateFormat("yyyy:MM:dd", Locale.US).apply { timeZone = utc }.format(Date(timestamp))
-            val gpsTime = SimpleDateFormat("HH:mm:ss", Locale.US).apply { timeZone = utc }.format(Date(timestamp))
-            exif.setAttribute(ExifInterface.TAG_GPS_DATESTAMP, gpsDate)
-            exif.setAttribute(ExifInterface.TAG_GPS_TIMESTAMP, gpsTime)
-            exif.setAttribute(ExifInterface.TAG_GPS_PROCESSING_METHOD, "GPS")
-            telemetry.altitudeMeters?.takeIf { it.isFinite() }?.let { alt ->
-                exif.setAltitude(abs(alt))
-                exif.setAttribute(
-                    ExifInterface.TAG_GPS_ALTITUDE_REF,
-                    if (alt >= 0) "0" else "1"
-                )
-            }
-            val safeAzimuth = telemetry.compassAzimuth.takeIf { it.isFinite() } ?: 0f
-            exif.setAttribute(
-                ExifInterface.TAG_GPS_IMG_DIRECTION,
-                "${safeAzimuth.toInt()}/1"
-            )
-            exif.setAttribute(ExifInterface.TAG_GPS_IMG_DIRECTION_REF, "M")
         }
     }
 
