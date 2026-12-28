@@ -303,16 +303,20 @@ class PhotoStampRenderer(private val context: Context) {
                 )
             )
         } else if (config.layoutTemplate == StampLayoutTemplate.WEATHER_STATION) {
-            val tempStr = telemetry.formatTemperature(config.unitSystem)
-            val altStr = "${telemetry.formatAltitude(config.unitSystem)} ASL"
-            textLines.add(
-                StampTextLine(
-                    text = "CLIMATE $tempStr  •  $altStr",
-                    size = bodyFontSize * 1.05f,
-                    color = Color.rgb(56, 189, 248),
-                    typeface = typefaceBold
+            val climateParts = buildList {
+                if (config.showWeather) add(telemetry.formatTemperature(config.unitSystem))
+                if (config.showAltitude) add("${telemetry.formatAltitude(config.unitSystem)} ASL")
+            }
+            if (climateParts.isNotEmpty()) {
+                textLines.add(
+                    StampTextLine(
+                        text = "CLIMATE ${climateParts.joinToString("  •  ")}",
+                        size = bodyFontSize * 1.05f,
+                        color = Color.rgb(56, 189, 248),
+                        typeface = typefaceBold
+                    )
                 )
-            )
+            }
         } else if (config.layoutTemplate == StampLayoutTemplate.POSTCARD_TRAVEL) {
             val travelDate = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(capturedAtMillis))
             textLines.add(
@@ -642,11 +646,11 @@ class PhotoStampRenderer(private val context: Context) {
         val brandLabel = StampConfig.FIXED_BRAND_NAME
         val safeTemp = telemetry.weatherTempCelsius?.takeIf { it.isFinite() }
         val safeAcc = telemetry.accuracyMeters?.takeIf { it.isFinite() }
-        val rightSubText = when {
+        val rightSubText: String? = when {
             config.showCameraIndicator -> if (isFrontCamera) "FRONT" else "REAR"
             config.showWeather && safeTemp != null -> "${safeTemp.roundToInt()}°C"
-            else -> safeAcc?.let { "±${it.roundToInt()}m" }
-                ?: if (telemetry.hasFix) "LOCK" else "WAIT"
+            config.showAccuracy && safeAcc != null -> "±${safeAcc.roundToInt()}m"
+            else -> null
         }
 
         val brandPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -669,7 +673,11 @@ class PhotoStampRenderer(private val context: Context) {
         }
 
         val labelRightX = cardRect.right - cardPadding
-        val textW = maxOf(brandPaint.measureText(brandLabel), accPaint.measureText(rightSubText))
+        val textW = if (rightSubText != null) {
+            maxOf(brandPaint.measureText(brandLabel), accPaint.measureText(rightSubText))
+        } else {
+            brandPaint.measureText(brandLabel)
+        }
         val badgeTop = cardRect.top + cardPadding + 1f * baseScale
         val logoLeft = (labelRightX - textW - 8f * baseScale - logoSize).coerceAtLeast(actualInfoLeft)
         val logoRect = RectF(logoLeft, badgeTop, logoLeft + logoSize, badgeTop + logoSize)
@@ -682,8 +690,12 @@ class PhotoStampRenderer(private val context: Context) {
             drawRoundedBitmap(canvas, logoBmp, logoRect, 8f * baseScale, layout.logoAlphaInt)
             // Do NOT recycle logoBmp: it is owned by LogoBitmapProvider's shared cache.
         }
-        canvas.drawText(brandLabel, labelRightX, badgeTop + logoSize * 0.44f, brandPaint)
-        canvas.drawText(rightSubText, labelRightX, badgeTop + logoSize * 0.94f, accPaint)
+        if (rightSubText != null) {
+            canvas.drawText(brandLabel, labelRightX, badgeTop + logoSize * 0.44f, brandPaint)
+            canvas.drawText(rightSubText, labelRightX, badgeTop + logoSize * 0.94f, accPaint)
+        } else {
+            canvas.drawText(brandLabel, labelRightX, badgeTop + logoSize * 0.66f, brandPaint)
+        }
 
         if (layout.metricsList.isNotEmpty()) {
             val metricsY = cardRect.bottom - cardPadding - 4f * baseScale

@@ -5,11 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.util.LruCache
 import `in`.yourview.yvgpscam.R
 
@@ -58,101 +56,108 @@ object LogoBitmapProvider {
         return shared.copy(Bitmap.Config.ARGB_8888, false) ?: renderYvGoldMarkBitmap(targetSizePx)
     }
 
+    /**
+     * Programmatic fallback rendering of the YVGPSCAM white-background map pin & dome mark.
+     */
     fun renderYvGoldMarkBitmap(size: Int = 160): Bitmap {
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val s = size.toFloat()
         val cx = s / 2f
-        val cy = s / 2f
 
-        // Deep navy slate badge (#111D29)
+        // Crisp white rounded badge (#FFFFFF)
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(17, 29, 41)
+            color = Color.WHITE
             style = Paint.Style.FILL
         }
         canvas.drawRoundRect(RectF(0f, 0f, s, s), s * 0.22f, s * 0.22f, bgPaint)
 
-        val goldShader = LinearGradient(
-            s * 0.15f, s * 0.15f, s * 0.85f, s * 0.85f,
-            intArrayOf(
-                Color.rgb(199, 138, 38),
-                Color.rgb(247, 207, 107),
-                Color.rgb(224, 158, 52)
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
-
-        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = goldShader
-            style = Paint.Style.STROKE
-            strokeWidth = (s * 0.032f).coerceAtLeast(1.5f)
-        }
-        val outerR = s * 0.37f
-        val innerR = s * 0.24f
-        canvas.drawCircle(cx, cy, outerR, ringPaint)
-        ringPaint.strokeWidth = (s * 0.022f).coerceAtLeast(1.2f)
-        canvas.drawCircle(cx, cy, innerR, ringPaint)
-
-        // Aperture blades
-        for (i in 0 until 6) {
-            val a1 = Math.toRadians((i * 60).toDouble())
-            val a2 = Math.toRadians((i * 60 + 38).toDouble())
-            canvas.drawLine(
-                cx + (innerR * kotlin.math.cos(a1)).toFloat(),
-                cy + (innerR * kotlin.math.sin(a1)).toFloat(),
-                cx + (outerR * kotlin.math.cos(a2)).toFloat(),
-                cy + (outerR * kotlin.math.sin(a2)).toFloat(),
-                ringPaint
-            )
-        }
-
-        // Emerald cardinal ticks
-        val emeraldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(16, 224, 154)
-            style = Paint.Style.STROKE
-            strokeWidth = (s * 0.032f).coerceAtLeast(1.5f)
-            strokeCap = Paint.Cap.ROUND
-        }
-        val tickInner = s * 0.40f
-        val tickOuter = s * 0.46f
-        canvas.drawLine(cx, cy - tickInner, cx, cy - tickOuter, emeraldPaint)
-        canvas.drawLine(cx, cy + tickInner, cx, cy + tickOuter, emeraldPaint)
-        canvas.drawLine(cx - tickInner, cy, cx - tickOuter, cy, emeraldPaint)
-        canvas.drawLine(cx + tickInner, cy, cx + tickOuter, cy, emeraldPaint)
-
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = goldShader
+        // Sky-blue dome backdrop
+        val skyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(100, 210, 232)
             style = Paint.Style.FILL
         }
+        canvas.drawArc(
+            RectF(s * 0.14f, s * 0.26f, s * 0.86f, s * 0.90f),
+            180f,
+            180f,
+            true,
+            skyPaint
+        )
 
-        // Geometric 'Y' watermark
-        val yPath = Path().apply {
-            moveTo(s * 0.34f, s * 0.37f)
-            lineTo(s * 0.41f, s * 0.37f)
-            lineTo(s * 0.46f, s * 0.47f)
-            lineTo(s * 0.51f, s * 0.37f)
-            lineTo(s * 0.57f, s * 0.37f)
-            lineTo(s * 0.49f, s * 0.53f)
-            lineTo(s * 0.49f, s * 0.66f)
-            lineTo(s * 0.43f, s * 0.66f)
-            lineTo(s * 0.43f, s * 0.53f)
+        // Stylized colorful field base (green, orange, blue patches)
+        val greenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(74, 174, 62)
+            style = Paint.Style.FILL
+        }
+        canvas.drawArc(
+            RectF(s * 0.14f, s * 0.42f, s * 0.86f, s * 0.86f),
+            0f,
+            180f,
+            true,
+            greenPaint
+        )
+        val orangePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(245, 148, 36)
+            style = Paint.Style.FILL
+        }
+        canvas.drawArc(
+            RectF(s * 0.14f, s * 0.42f, s * 0.56f, s * 0.86f),
+            115f,
+            65f,
+            true,
+            orangePaint
+        )
+        val waterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(55, 152, 218)
+            style = Paint.Style.FILL
+        }
+        canvas.drawArc(
+            RectF(s * 0.42f, s * 0.46f, s * 0.86f, s * 0.86f),
+            0f,
+            78f,
+            true,
+            waterPaint
+        )
+
+        // Red map pin centered over the landscape dome
+        val pinPath = Path().apply {
+            val headR = s * 0.17f
+            val headCy = s * 0.30f
+            addCircle(cx, headCy, headR, Path.Direction.CW)
+            moveTo(cx - headR * 0.92f, headCy + headR * 0.32f)
+            lineTo(cx, s * 0.62f)
+            lineTo(cx + headR * 0.92f, headCy + headR * 0.32f)
             close()
         }
-        canvas.drawPath(yPath, fillPaint)
-
-        // Interlocking geometric 'V' watermark
-        val vPath = Path().apply {
-            moveTo(s * 0.50f, s * 0.50f)
-            lineTo(s * 0.54f, s * 0.43f)
-            lineTo(s * 0.58f, s * 0.56f)
-            lineTo(s * 0.64f, s * 0.37f)
-            lineTo(s * 0.70f, s * 0.37f)
-            lineTo(s * 0.60f, s * 0.66f)
-            lineTo(s * 0.55f, s * 0.66f)
-            close()
+        val pinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(212, 32, 32)
+            style = Paint.Style.FILL
         }
-        canvas.drawPath(vPath, fillPaint)
+        canvas.drawPath(pinPath, pinPaint)
+
+        val pinOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(142, 16, 16)
+            style = Paint.Style.STROKE
+            strokeWidth = (s * 0.02f).coerceAtLeast(1.2f)
+        }
+        canvas.drawPath(pinPath, pinOutline)
+
+        val holePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+        }
+        canvas.drawCircle(cx, s * 0.30f, s * 0.06f, holePaint)
+
+        // Wordmark strip hint
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(18, 18, 18)
+            textAlign = Paint.Align.CENTER
+            textSize = s * 0.105f
+            isFakeBoldText = true
+            letterSpacing = 0.12f
+        }
+        canvas.drawText("YVGPSCAM", cx, s * 0.91f, textPaint)
 
         return bmp
     }

@@ -411,11 +411,13 @@ fun SettingsScreen(
                         Image(
                             painter = painterResource(id = R.drawable.img_brand_yv_logo),
                             contentDescription = "YVGPSCAM brand logo",
-                            contentScale = ContentScale.Crop,
+                            contentScale = ContentScale.Fit,
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(30.dp)
                                 .clip(RoundedCornerShape(7.dp))
+                                .background(Color.White)
                                 .border(1.dp, ShutterGold, RoundedCornerShape(7.dp))
+                                .padding(2.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
@@ -1090,9 +1092,12 @@ fun SettingsScreen(
                         Image(
                             painter = painterResource(id = R.drawable.img_brand_yv_logo),
                             contentDescription = "YVGPSCAM Logo",
+                            contentScale = ContentScale.Fit,
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(38.dp)
                                 .clip(RoundedCornerShape(9.dp))
+                                .background(Color.White)
+                                .padding(3.dp)
                         )
                         Text("GPS Camera • YVGPSCAM")
                     }

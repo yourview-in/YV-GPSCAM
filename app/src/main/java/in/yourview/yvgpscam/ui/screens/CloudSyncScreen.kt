@@ -187,11 +187,13 @@ private fun GoogleDriveSignInGate(
                 Image(
                     painter = painterResource(id = R.drawable.img_brand_yv_logo),
                     contentDescription = "YVGPSCAM Brand Logo",
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .size(68.dp)
                         .clip(RoundedCornerShape(18.dp))
+                        .background(androidx.compose.ui.graphics.Color.White)
                         .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+                        .padding(6.dp)
                 )
 
                 Text(
@@ -396,11 +398,13 @@ private fun GoogleDriveBackupDashboard(
                 Image(
                     painter = painterResource(id = R.drawable.img_brand_yv_logo),
                     contentDescription = "YVGPSCAM Brand Logo",
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(38.dp)
                         .clip(RoundedCornerShape(10.dp))
+                        .background(androidx.compose.ui.graphics.Color.White)
                         .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                        .padding(3.dp)
                 )
                 Column {
                     Text(

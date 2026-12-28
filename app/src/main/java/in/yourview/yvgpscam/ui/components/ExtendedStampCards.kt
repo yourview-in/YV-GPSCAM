@@ -182,39 +182,53 @@ internal fun FieldGridStampCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        GridTelemetryCell(
-                            label = "COORDS",
-                            value = if (config.showCoordinates) telemetry.formatCoordinates(config.coordinateFormat) else (telemetry.plusCode ?: "--"),
-                            accent = TelemetryEmerald,
-                            scale = scale,
-                            modifier = Modifier.weight(1f)
-                        )
-                        GridTelemetryCell(
-                            label = "TIME",
-                            value = if (config.showDateTime) telemetry.formatTimestamp(config.dateTimeFormat) else telemetry.formatTimeZoneOffset(),
-                            accent = ShutterGold,
-                            scale = scale,
-                            modifier = Modifier.weight(1f)
-                        )
+                        if (config.showCoordinates) {
+                            GridTelemetryCell(
+                                label = "LAT / LONG",
+                                value = telemetry.formatCoordinates(config.coordinateFormat),
+                                accent = TelemetryEmerald,
+                                scale = scale,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (config.showDateTime) {
+                            GridTelemetryCell(
+                                label = "DAY & DATE",
+                                value = telemetry.formatTimestamp(config.dateTimeFormat),
+                                accent = ShutterGold,
+                                scale = scale,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        GridTelemetryCell(
-                            label = "ELEV / ACC",
-                            value = "${telemetry.altitudeMeters?.roundToInt() ?: "--"}m • ±${telemetry.accuracyMeters?.roundToInt() ?: "--"}m",
-                            accent = SignalCyan,
-                            scale = scale,
-                            modifier = Modifier.weight(1f)
-                        )
-                        GridTelemetryCell(
-                            label = "HEADING",
-                            value = "${telemetry.compassAzimuth.roundToInt()}° ${telemetry.compassCardinal}",
-                            accent = Color(0xFFF0F6FA),
-                            scale = scale,
-                            modifier = Modifier.weight(1f)
-                        )
+                    if (config.showAltitude || config.showAccuracy || config.showCompassAndSpeed) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            if (config.showAltitude || config.showAccuracy) {
+                                val elevAcc = buildList {
+                                    if (config.showAltitude) add(telemetry.formatAltitude(config.unitSystem))
+                                    if (config.showAccuracy) add(telemetry.formatAccuracy(config.unitSystem))
+                                }.joinToString(" • ")
+                                GridTelemetryCell(
+                                    label = "ELEV / ACC",
+                                    value = elevAcc,
+                                    accent = SignalCyan,
+                                    scale = scale,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (config.showCompassAndSpeed) {
+                                GridTelemetryCell(
+                                    label = "HEADING",
+                                    value = "${telemetry.compassAzimuth.roundToInt()}° ${telemetry.compassCardinal}",
+                                    accent = Color(0xFFF0F6FA),
+                                    scale = scale,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -496,17 +510,36 @@ internal fun MinimalBannerStampCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                val bottomRowParts = buildList {
-                    if (config.showCoordinates) add(telemetry.formatCoordinates(config.coordinateFormat))
+                if (config.showAddress && telemetry.addressLine.isNotBlank()) {
+                    Text(
+                        text = telemetry.addressLine,
+                        color = Color(0xFFD0DCE5),
+                        fontFamily = font,
+                        fontSize = (8.4f * scale).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (config.showCoordinates) {
+                    Text(
+                        text = telemetry.formatCoordinates(config.coordinateFormat),
+                        color = TelemetryEmerald,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = (8.4f * scale).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                val dateRowParts = buildList {
                     if (config.showDateTime) add(telemetry.formatTimestamp(config.dateTimeFormat))
                     if (config.showTimeZone) add(telemetry.formatTimeZoneOffset())
                 }
-                if (bottomRowParts.isNotEmpty()) {
+                if (dateRowParts.isNotEmpty()) {
                     Text(
-                        text = bottomRowParts.joinToString("  |  "),
+                        text = dateRowParts.joinToString(" • "),
                         color = Color(0xFFD0DCE5),
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = (8.3f * scale).sp,
+                        fontSize = (8.2f * scale).sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -522,16 +555,21 @@ internal fun MinimalBannerStampCard(
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = (8.5f * scale).sp
                 )
-                Text(
-                    text = if (config.showCameraIndicator) {
-                        if (isFrontCamera) "Front" else "Rear"
-                    } else {
-                        "${telemetry.compassAzimuth.roundToInt()}° ${telemetry.compassCardinal}"
-                    },
-                    color = TelemetryEmerald,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = (8f * scale).sp
-                )
+                if (config.showCameraIndicator) {
+                    Text(
+                        text = if (isFrontCamera) "Front" else "Rear",
+                        color = TelemetryEmerald,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = (8f * scale).sp
+                    )
+                } else if (config.showCompassAndSpeed) {
+                    Text(
+                        text = "${telemetry.compassAzimuth.roundToInt()}° ${telemetry.compassCardinal}",
+                        color = TelemetryEmerald,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = (8f * scale).sp
+                    )
+                }
             }
         }
     }
@@ -683,14 +721,17 @@ internal fun WeatherStationStampCard(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                MetricChipItem(Icons.Default.WaterDrop, Color(0xFF60A5FA), "${telemetry.weatherHumidityPercent ?: "--"}% RH", Color.White, scale)
-                MetricChipItem(Icons.Default.Air, SignalCyan, "${(telemetry.weatherWindKmh ?: telemetry.speedKmh)?.roundToInt() ?: "--"} km/h", Color.White, scale)
-                MetricChipItem(Icons.Default.Compress, Color(0xFFA78BFA), "${telemetry.pressureHpa?.roundToInt() ?: "--"} hPa", Color.White, scale)
-                MetricChipItem(Icons.Default.Landscape, ShutterGold, "${telemetry.altitudeMeters?.roundToInt() ?: "--"} m", Color.White, scale)
+            val weatherMetrics = buildTelemetryMetricItems(telemetry, config)
+            if (weatherMetrics.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    weatherMetrics.forEach { (icon, tint, label) ->
+                        MetricChipItem(icon, tint, label, Color.White, scale)
+                    }
+                }
             }
         }
     }
@@ -979,7 +1020,20 @@ internal fun PostcardTravelStampCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (config.showTimeZone) {
+                    if (config.showDateTime) {
+                        val dateParts = buildList {
+                            add(telemetry.formatTimestamp(config.dateTimeFormat, now))
+                            if (config.showTimeZone) add(telemetry.formatTimeZoneOffset(now))
+                        }
+                        Text(
+                            text = dateParts.joinToString(" • "),
+                            color = Color(0xFF64748B),
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = (8.3f * scale).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else if (config.showTimeZone) {
                         Text(
                             text = telemetry.formatTimeZoneOffset(now),
                             color = Color(0xFF64748B),

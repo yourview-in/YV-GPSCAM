@@ -401,11 +401,13 @@ fun GalleryScreen(
                                 Image(
                                     painter = painterResource(id = R.drawable.img_brand_yv_logo),
                                     contentDescription = "YVGPSCAM Brand Logo",
-                                    contentScale = ContentScale.Crop,
+                                    contentScale = ContentScale.Fit,
                                     modifier = Modifier
-                                        .size(if (isCompact) 28.dp else 34.dp)
+                                        .size(if (isCompact) 30.dp else 36.dp)
                                         .clip(CircleShape)
-                                        .border(1.2.dp, TelemetryEmerald.copy(alpha = 0.45f), CircleShape)
+                                        .background(Color.White)
+                                        .border(1.2.dp, TelemetryEmerald.copy(alpha = 0.5f), CircleShape)
+                                        .padding(3.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -626,9 +628,12 @@ fun GalleryScreen(
                                 Image(
                                     painter = painterResource(id = R.drawable.img_brand_yv_logo),
                                     contentDescription = "YVGPSCAM Brand Logo",
+                                    contentScale = ContentScale.Fit,
                                     modifier = Modifier
-                                        .size(64.dp)
+                                        .size(68.dp)
                                         .clip(RoundedCornerShape(16.dp))
+                                        .background(Color.White)
+                                        .padding(6.dp)
                                 )
                                 Text(
                                     text = if (dateFilter.preset != DateFilterPreset.ALL || searchQuery.isNotBlank()) {

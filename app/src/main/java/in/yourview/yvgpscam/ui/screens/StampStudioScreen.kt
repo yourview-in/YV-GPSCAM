@@ -512,11 +512,13 @@ fun StampStudioScreen(
                             Image(
                                 painter = painterResource(id = R.drawable.img_brand_yv_logo),
                                 contentDescription = "YVGPSCAM brand logo",
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier
-                                    .size(28.dp)
+                                    .size(30.dp)
                                     .clip(CircleShape)
+                                    .background(Color.White)
                                     .border(1.dp, ShutterGold.copy(alpha = 0.6f), CircleShape)
+                                    .padding(2.dp)
                             )
                             Spacer(Modifier.width(6.dp))
                             Icon(

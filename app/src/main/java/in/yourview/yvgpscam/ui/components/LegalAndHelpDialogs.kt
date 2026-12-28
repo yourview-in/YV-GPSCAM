@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -225,11 +226,13 @@ private fun LegalDocumentDialog(
                 Image(
                     painter = painterResource(id = R.drawable.img_brand_yv_logo),
                     contentDescription = "YVGPSCAM Logo",
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(38.dp)
                         .clip(RoundedCornerShape(9.dp))
+                        .background(androidx.compose.ui.graphics.Color.White)
                         .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(9.dp))
+                        .padding(3.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Row(

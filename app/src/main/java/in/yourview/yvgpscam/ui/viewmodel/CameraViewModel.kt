@@ -701,10 +701,15 @@ class CameraViewModel(
                 if (currentCfg.showNumbering || (currentCfg.customFileNameEnabled && currentCfg.fnIncludeSequence)) {
                     stampPrefs.incrementSequenceNumber()
                 }
+                val hasLatLon = entity.latitude?.isFinite() == true && entity.longitude?.isFinite() == true
                 _hudState.update {
                     it.copy(
                         isCapturing = false,
-                        statusMessage = "Saved ${entity.displayName}"
+                        statusMessage = if (hasLatLon) {
+                            "Saved to Gallery with GPS • ${entity.displayName}"
+                        } else {
+                            "Saved to Gallery • ${entity.displayName}"
+                        }
                     )
                 }
                 if (triggerShareImmediately || currentCfg.autoShareAfterCapture || currentCfg.emailAfterCapture) {

@@ -94,16 +94,18 @@ fun YvGpsCamLogoBadge(
     Image(
         painter = painterResource(id = R.drawable.img_brand_yv_logo),
         contentDescription = "${StampConfig.FIXED_BRAND_NAME} logo",
-        contentScale = ContentScale.Crop,
+        contentScale = ContentScale.Fit,
         alpha = safeAlpha,
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(size * 0.25f))
+            .background(Color.White.copy(alpha = safeAlpha))
             .border(
                 1.dp,
-                config.accentColor.color.copy(alpha = 0.6f * safeAlpha),
+                config.accentColor.color.copy(alpha = 0.55f * safeAlpha),
                 RoundedCornerShape(size * 0.25f)
             )
+            .padding(size * 0.04f)
     )
 }
 
@@ -1361,7 +1363,7 @@ internal fun BrandWatermarkColumn(
                     maxLines = 1
                 )
             }
-        } else {
+        } else if (config.showAccuracy && telemetry.accuracyMeters?.isFinite() == true) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -1373,13 +1375,7 @@ internal fun BrandWatermarkColumn(
                     modifier = Modifier.size((10.5f * scale).dp)
                 )
                 Text(
-                    text = telemetry.accuracyMeters?.takeIf { it.isFinite() }?.let {
-                        telemetry.formatAccuracy(config.unitSystem)
-                    } ?: if (telemetry.hasFix) {
-                        "LOCK"
-                    } else {
-                        "WAIT"
-                    },
+                    text = telemetry.formatAccuracy(config.unitSystem),
                     color = titleColor,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.SemiBold,

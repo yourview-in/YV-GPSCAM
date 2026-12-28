@@ -77,6 +77,7 @@ class StampPreferencesRepository(private val context: Context) {
         val CUSTOM_NOTE = stringPreferencesKey("custom_note")
         val STAMP_OPACITY = floatPreferencesKey("stamp_opacity")
         val LOGO_OPACITY = floatPreferencesKey("logo_opacity")
+        val CLEAN_CORE_STAMP_V2 = booleanPreferencesKey("clean_core_stamp_v2")
 
         // File Name Config
         val FN_ENABLED = booleanPreferencesKey("fn_enabled")
@@ -150,23 +151,23 @@ class StampPreferencesRepository(private val context: Context) {
         offlineOnlyMapMode = prefs[Keys.OFFLINE_ONLY_MAP] ?: false,
         showLogo = true,
         showMiniMap = prefs[Keys.SHOW_MINI_MAP] ?: true,
-        showShortAddress = prefs[Keys.SHOW_SHORT_ADDRESS] ?: true,
-        showAddress = prefs[Keys.SHOW_ADDRESS] ?: true,
-        showCountryFlag = prefs[Keys.SHOW_COUNTRY_FLAG] ?: true,
-        showCoordinates = prefs[Keys.SHOW_COORDINATES] ?: true,
-        showPlusCode = prefs[Keys.SHOW_PLUS_CODE] ?: true,
-        showDateTime = prefs[Keys.SHOW_DATETIME] ?: true,
-        showTimeZone = prefs[Keys.SHOW_TIMEZONE] ?: false,
-        showNumbering = prefs[Keys.SHOW_NUMBERING] ?: false,
+        showShortAddress = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_SHORT_ADDRESS] ?: true) else true,
+        showAddress = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_ADDRESS] ?: true) else true,
+        showCountryFlag = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_COUNTRY_FLAG] ?: false) else false,
+        showCoordinates = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_COORDINATES] ?: true) else true,
+        showPlusCode = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_PLUS_CODE] ?: false) else false,
+        showDateTime = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_DATETIME] ?: true) else true,
+        showTimeZone = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_TIMEZONE] ?: false) else false,
+        showNumbering = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_NUMBERING] ?: false) else false,
         photoSequenceNumber = (prefs[Keys.PHOTO_SEQUENCE_NUMBER] ?: 1).coerceAtLeast(1),
-        showNote = prefs[Keys.SHOW_NOTE] ?: true,
-        showAltitude = prefs[Keys.SHOW_ALTITUDE] ?: true,
-        showCompassAndSpeed = prefs[Keys.SHOW_COMPASS_SPEED] ?: true,
-        showAccuracy = prefs[Keys.SHOW_ACCURACY] ?: true,
-        showMagneticField = prefs[Keys.SHOW_MAGNETIC] ?: true,
-        showPressure = prefs[Keys.SHOW_PRESSURE] ?: false,
-        showWeather = prefs[Keys.SHOW_WEATHER] ?: true,
-        showPersonName = prefs[Keys.SHOW_PERSON_NAME] ?: false,
+        showNote = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_NOTE] ?: false) else false,
+        showAltitude = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_ALTITUDE] ?: false) else false,
+        showCompassAndSpeed = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_COMPASS_SPEED] ?: false) else false,
+        showAccuracy = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_ACCURACY] ?: false) else false,
+        showMagneticField = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_MAGNETIC] ?: false) else false,
+        showPressure = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_PRESSURE] ?: false) else false,
+        showWeather = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_WEATHER] ?: false) else false,
+        showPersonName = if (prefs[Keys.CLEAN_CORE_STAMP_V2] == true) (prefs[Keys.SHOW_PERSON_NAME] ?: false) else false,
         personName = prefs[Keys.PERSON_NAME] ?: "",
         customNote = prefs[Keys.CUSTOM_NOTE] ?: "",
         stampOpacity = (prefs[Keys.STAMP_OPACITY] ?: 0.88f).coerceIn(0.35f, 1.0f),
@@ -265,6 +266,7 @@ class StampPreferencesRepository(private val context: Context) {
             prefs[Keys.SHOW_PERSON_NAME] = updated.showPersonName
             prefs[Keys.PERSON_NAME] = updated.personName
             prefs[Keys.CUSTOM_NOTE] = updated.customNote
+            prefs[Keys.CLEAN_CORE_STAMP_V2] = true
             prefs[Keys.STAMP_OPACITY] = updated.stampOpacity
             prefs[Keys.LOGO_OPACITY] = updated.logoOpacity
             prefs[Keys.FN_ENABLED] = updated.customFileNameEnabled

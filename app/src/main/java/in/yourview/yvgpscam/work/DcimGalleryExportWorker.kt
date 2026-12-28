@@ -127,11 +127,14 @@ object DcimGalleryExporter {
             findExistingDcimUri(context, displayName)?.let { return it }
 
             val resolver = context.contentResolver
+            val nowSec = capturedAtMillis / 1000L
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                 put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/$PUBLIC_DCIM_SUBDIR")
                 put(MediaStore.Images.Media.DATE_TAKEN, capturedAtMillis)
+                put(MediaStore.Images.Media.DATE_ADDED, nowSec)
+                put(MediaStore.Images.Media.DATE_MODIFIED, nowSec)
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
             val insertedUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
@@ -148,8 +151,12 @@ object DcimGalleryExporter {
 
                 val publishValues = ContentValues().apply {
                     put(MediaStore.Images.Media.IS_PENDING, 0)
+                    put(MediaStore.Images.Media.DATE_MODIFIED, System.currentTimeMillis() / 1000L)
                 }
                 resolver.update(insertedUri, publishValues, null, null)
+                runCatching {
+                    resolver.notifyChange(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, null)
+                }
                 completed = true
                 insertedUri
             } finally {

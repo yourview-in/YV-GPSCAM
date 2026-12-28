@@ -176,23 +176,25 @@ fun WelcomeScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(sectionGap)
             ) {
-            // Original YVGPSCAM Aperture Emblem with YV Watermark
+            // YVGPSCAM Brand Emblem
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .scale(emblemScale.value)
                     .size(emblemSize)
                     .clip(RoundedCornerShape(emblemCorner))
+                    .background(Color.White)
                     .border(
                         width = 1.6.dp,
-                        color = ShutterGold.copy(alpha = 0.65f),
+                        color = ShutterGold.copy(alpha = 0.55f),
                         shape = RoundedCornerShape(emblemCorner)
                     )
+                    .padding(6.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_brand_yv_logo),
-                    contentDescription = "YVGPSCAM brand logo with YV watermark",
-                    contentScale = ContentScale.Crop,
+                    contentDescription = "YVGPSCAM brand logo",
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
             }

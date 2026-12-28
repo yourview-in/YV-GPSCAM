@@ -71,11 +71,13 @@ fun AppUpdateDialog(
                 Image(
                     painter = painterResource(id = R.drawable.img_brand_yv_logo),
                     contentDescription = "YVGPSCAM Logo",
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .size(44.dp)
                         .clip(RoundedCornerShape(11.dp))
+                        .background(Color.White)
                         .border(1.5.dp, ShutterGold, RoundedCornerShape(11.dp))
+                        .padding(2.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Surface(

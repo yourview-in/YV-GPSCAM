@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.media.MediaActionSound
 import android.net.Uri
 import android.provider.Settings
+import android.util.Log
 import android.view.MotionEvent
 import android.view.OrientationEventListener
 import android.view.ScaleGestureDetector
@@ -529,6 +530,9 @@ fun CameraScreen(
     var isVideoBoundWithCamera by remember { mutableStateOf(false) }
     var isVideoCaptureSupportedForLens by remember { mutableStateOf(true) }
     var boundVideoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
+    var boundImageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var cameraErrorMessage by remember { mutableStateOf<String?>(null) }
+    var cameraRetryTrigger by remember { mutableIntStateOf(0) }
     var pendingStartQuickVideo by remember { mutableStateOf(false) }
     var pendingQuickVideoFromLongPress by remember { mutableStateOf(false) }
     var quickVideoReturnMode by remember { mutableStateOf<CameraCaptureMode?>(null) }
@@ -552,9 +556,12 @@ fun CameraScreen(
         }
     }
 
+    var activeCamera by remember { mutableStateOf<Camera?>(null) }
+
     DisposableEffect(lifecycleOwner, hasLocationPermission) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                val prevCamGranted = hasCameraPermission
                 hasCameraPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
                     PackageManager.PERMISSION_GRANTED
                 hasLocationPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -564,6 +571,9 @@ fun CameraScreen(
                 hasAudioPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                     PackageManager.PERMISSION_GRANTED
                 viewModel.onPermissionsUpdated(hasLocationPermission)
+                if (hasCameraPermission && (!prevCamGranted || activeCamera == null)) {
+                    cameraRetryTrigger += 1
+                }
             } else if (event == Lifecycle.Event.ON_PAUSE) {
                 if (autoCaptureJob?.isActive == true) {
                     autoCaptureJob?.cancel()
@@ -683,8 +693,6 @@ fun CameraScreen(
         }
     }
 
-    var activeCamera by remember { mutableStateOf<Camera?>(null) }
-
     LaunchedEffect(activeCamera, isTorchEnabled, hudState.lensFacing) {
         runCatching {
             activeCamera?.cameraControl?.enableTorch(
@@ -736,17 +744,19 @@ fun CameraScreen(
         effectiveStampOrientationAngle.roundToInt()
     }
 
-    LaunchedEffect(hudState.flashMode, imageCapture) {
-        imageCapture.flashMode = hudState.flashMode
+    LaunchedEffect(hudState.flashMode, imageCapture, boundImageCapture) {
+        runCatching { imageCapture.flashMode = hudState.flashMode }
+        runCatching { boundImageCapture?.flashMode = hudState.flashMode }
     }
 
-    LaunchedEffect(deviceOrientation, imageCapture, boundVideoCapture) {
-        imageCapture.targetRotation = deviceOrientation.surfaceRotation
-        boundVideoCapture?.targetRotation = deviceOrientation.surfaceRotation
+    LaunchedEffect(deviceOrientation, imageCapture, boundImageCapture, boundVideoCapture) {
+        runCatching { imageCapture.targetRotation = deviceOrientation.surfaceRotation }
+        runCatching { boundImageCapture?.targetRotation = deviceOrientation.surfaceRotation }
+        runCatching { boundVideoCapture?.targetRotation = deviceOrientation.surfaceRotation }
     }
 
     LaunchedEffect(hudState.zoomRatio, activeCamera) {
-        activeCamera?.cameraControl?.setZoomRatio(hudState.zoomRatio)
+        runCatching { activeCamera?.cameraControl?.setZoomRatio(hudState.zoomRatio) }
     }
 
     // Collect post-capture Auto-Share / Email / Share Mode actions
@@ -768,27 +778,48 @@ fun CameraScreen(
         if (stampConfig.shutterSoundEnabled) {
             runCatching { shutterSound?.play(MediaActionSound.SHUTTER_CLICK) }
         }
-        imageCapture.takePicture(
-            cameraExecutor,
-            object : ImageCapture.OnImageCapturedCallback() {
-                override fun onCaptureSuccess(image: ImageProxy) {
-                    val buffer = image.planes[0].buffer
-                    val bytes = ByteArray(buffer.remaining())
-                    buffer.get(bytes)
-                    image.close()
-                    viewModel.saveCapturedPhoto(
-                        jpegBytes = bytes,
-                        isFrontCamera = front,
-                        deviceOrientationDegrees = effectiveStampOrientationDegrees,
-                        triggerShareImmediately = shareNow
-                    )
-                }
+        val targetCapture = boundImageCapture ?: imageCapture
+        runCatching {
+            targetCapture.takePicture(
+                cameraExecutor,
+                object : ImageCapture.OnImageCapturedCallback() {
+                    override fun onCaptureSuccess(image: ImageProxy) {
+                        val bytes = try {
+                            val plane = image.planes.firstOrNull()
+                            if (plane != null) {
+                                val buffer = plane.buffer
+                                ByteArray(buffer.remaining()).also { buffer.get(it) }
+                            } else {
+                                ByteArray(0)
+                            }
+                        } catch (err: Throwable) {
+                            Log.e("CameraScreen", "Failed reading captured image buffer", err)
+                            ByteArray(0)
+                        } finally {
+                            runCatching { image.close() }
+                        }
+                        if (bytes.isEmpty()) {
+                            viewModel.setStatusMessage("Capture failed — please try again")
+                            return
+                        }
+                        viewModel.saveCapturedPhoto(
+                            jpegBytes = bytes,
+                            isFrontCamera = front,
+                            deviceOrientationDegrees = effectiveStampOrientationDegrees,
+                            triggerShareImmediately = shareNow
+                        )
+                    }
 
-                override fun onError(exception: ImageCaptureException) {
-                    viewModel.setStatusMessage(exception.message ?: "Capture failed")
+                    override fun onError(exception: ImageCaptureException) {
+                        Log.e("CameraScreen", "ImageCapture error: ${exception.imageCaptureError}", exception)
+                        viewModel.setStatusMessage(exception.message ?: "Capture failed")
+                    }
                 }
-            }
-        )
+            )
+        }.onFailure { err ->
+            Log.e("CameraScreen", "takePicture threw unexpectedly", err)
+            viewModel.setStatusMessage("Camera busy — please retry")
+        }
     }
 
     fun stopAutoCaptureLoop(notify: Boolean = true) {
@@ -1350,57 +1381,81 @@ fun CameraScreen(
                 stampConfig.qrDetectionEnabled,
                 stampConfig.videoQuality,
                 imageCapture,
-                resolutionSelector
+                resolutionSelector,
+                cameraRetryTrigger
             ) {
+                cameraErrorMessage = null
                 val cameraProviderFuture = ProcessCameraProvider.getInstance(context.applicationContext)
                 cameraProviderFuture.addListener({
+                    if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
+                        return@addListener
+                    }
                     runCatching {
                         val provider = cameraProviderFuture.get()
-                        val preview = Preview.Builder()
-                            .setResolutionSelector(resolutionSelector)
-                            .build()
-                            .also {
-                                it.surfaceProvider = previewView.surfaceProvider
-                            }
-
                         val requestedSelector = CameraSelector.Builder()
                             .requireLensFacing(hudState.lensFacing)
                             .build()
-                        val selector = when {
-                            runCatching { provider.hasCamera(requestedSelector) }.getOrDefault(false) -> requestedSelector
-                            runCatching { provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) }.getOrDefault(false) -> {
-                                viewModel.setStatusMessage("Selected camera unavailable — using rear camera")
-                                CameraSelector.DEFAULT_BACK_CAMERA
+                        val selectorCandidates = buildList {
+                            if (runCatching { provider.hasCamera(requestedSelector) }.getOrDefault(false)) {
+                                add(requestedSelector)
                             }
-                            runCatching { provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) }.getOrDefault(false) -> {
-                                viewModel.setStatusMessage("Selected camera unavailable — using front camera")
-                                CameraSelector.DEFAULT_FRONT_CAMERA
+                            if (runCatching { provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) }.getOrDefault(false) &&
+                                requestedSelector != CameraSelector.DEFAULT_BACK_CAMERA
+                            ) {
+                                add(CameraSelector.DEFAULT_BACK_CAMERA)
                             }
-                            else -> provider.availableCameraInfos.firstOrNull()?.cameraSelector ?: requestedSelector
+                            if (runCatching { provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) }.getOrDefault(false) &&
+                                requestedSelector != CameraSelector.DEFAULT_FRONT_CAMERA
+                            ) {
+                                add(CameraSelector.DEFAULT_FRONT_CAMERA)
+                            }
+                            provider.availableCameraInfos.firstOrNull()?.cameraSelector?.let { first ->
+                                if (first !in this) add(first)
+                            }
+                            if (isEmpty()) add(requestedSelector)
+                        }
+                        val selector = selectorCandidates.first()
+                        if (selector != requestedSelector) {
+                            viewModel.setStatusMessage(
+                                if (selector == CameraSelector.DEFAULT_BACK_CAMERA) {
+                                    "Selected camera unavailable — using rear camera"
+                                } else {
+                                    "Selected camera unavailable — using available camera"
+                                }
+                            )
                         }
 
-                        val targetCameraInfo = runCatching { provider.getCameraInfo(selector) }.getOrNull()
-                        val supportedQualities = if (targetCameraInfo != null) {
-                            CameraVideoCapabilityHelper.getSupportedQualities(targetCameraInfo)
+                        // Only probe video encoder profiles in VIDEO mode so PHOTO opens instantly
+                        // and avoids vendor CamcorderProfile exceptions on older Android versions.
+                        val isVideoMode = hudState.captureMode == CameraCaptureMode.VIDEO
+                        val supportedQualities = if (isVideoMode) {
+                            val targetCameraInfo = runCatching { provider.getCameraInfo(selector) }.getOrNull()
+                            if (targetCameraInfo != null) {
+                                runCatching { CameraVideoCapabilityHelper.getSupportedQualities(targetCameraInfo) }
+                                    .getOrDefault(emptyList())
+                            } else {
+                                emptyList()
+                            }
                         } else {
                             emptyList()
                         }
-                        val hasVideoCapabilities = supportedQualities.isNotEmpty()
-                        val shouldBindVideoUseCase =
-                            hasVideoCapabilities && hudState.captureMode == CameraCaptureMode.VIDEO
-
-                        val effectiveVideoCapture = if (shouldBindVideoUseCase) {
-                            val qualitySelector = CameraVideoCapabilityHelper.buildQualitySelector(
-                                desired = stampConfig.videoQuality,
-                                supportedQualities = supportedQualities
-                            )
-                            val recorder = Recorder.Builder()
-                                .setQualitySelector(qualitySelector)
-                                .build()
-                            VideoCapture.Builder(recorder)
-                                .setDynamicRange(DynamicRange.SDR)
-                                .setTargetRotation(deviceOrientation.surfaceRotation)
-                                .build()
+                        val hasVideoCapabilities = !isVideoMode || supportedQualities.isNotEmpty()
+                        val effectiveVideoCapture = if (isVideoMode && supportedQualities.isNotEmpty()) {
+                            runCatching {
+                                val qualitySelector = CameraVideoCapabilityHelper.buildQualitySelector(
+                                    desired = stampConfig.videoQuality,
+                                    supportedQualities = supportedQualities
+                                )
+                                val recorder = Recorder.Builder()
+                                    .setQualitySelector(qualitySelector)
+                                    .build()
+                                VideoCapture.Builder(recorder)
+                                    .setDynamicRange(DynamicRange.SDR)
+                                    .setTargetRotation(deviceOrientation.surfaceRotation)
+                                    .build()
+                            }.onFailure { err ->
+                                Log.w("CameraScreen", "VideoCapture setup failed on this device", err)
+                            }.getOrNull()
                         } else {
                             null
                         }
@@ -1412,12 +1467,45 @@ fun CameraScreen(
                             pendingQuickVideoFromLongPress = false
                         }
 
+                        fun bindLegacyFallback(targetSelector: CameraSelector): Pair<Camera, ImageCapture>? {
+                            return runCatching {
+                                provider.unbindAll()
+                                imageAnalysis.clearAnalyzer()
+                                val legacyPreview = Preview.Builder().build().also {
+                                    it.surfaceProvider = previewView.surfaceProvider
+                                }
+                                val legacyImageCapture = ImageCapture.Builder().build().also {
+                                    runCatching { it.flashMode = hudState.flashMode }
+                                    runCatching { it.targetRotation = deviceOrientation.surfaceRotation }
+                                }
+                                val bound = provider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    targetSelector,
+                                    legacyPreview,
+                                    legacyImageCapture
+                                )
+                                bound to legacyImageCapture
+                            }.onFailure { err ->
+                                Log.w("CameraScreen", "Legacy camera bind fallback failed", err)
+                            }.getOrNull()
+                        }
+
+                        val preview = Preview.Builder()
+                            .setResolutionSelector(resolutionSelector)
+                            .build()
+                            .also {
+                                it.surfaceProvider = previewView.surfaceProvider
+                            }
+
                         provider.unbindAll()
 
-                        val cam = if (hudState.captureMode == CameraCaptureMode.VIDEO) {
+                        var finalCam: Camera? = null
+                        var finalImageCapture: ImageCapture = imageCapture
+
+                        if (isVideoMode) {
                             imageAnalysis.clearAnalyzer()
                             if (effectiveVideoCapture != null) {
-                                runCatching {
+                                finalCam = runCatching {
                                     isVideoBoundWithCamera = true
                                     provider.bindToLifecycle(
                                         lifecycleOwner,
@@ -1425,24 +1513,21 @@ fun CameraScreen(
                                         preview,
                                         effectiveVideoCapture
                                     )
-                                }.getOrElse {
+                                }.onFailure { err ->
+                                    Log.w("CameraScreen", "Video bind failed; falling back to photo", err)
+                                }.getOrNull()
+                            }
+                            if (finalCam == null) {
+                                isVideoBoundWithCamera = false
+                                finalCam = runCatching {
                                     provider.unbindAll()
-                                    isVideoBoundWithCamera = false
                                     provider.bindToLifecycle(
                                         lifecycleOwner,
                                         selector,
                                         preview,
                                         imageCapture
                                     )
-                                }
-                            } else {
-                                isVideoBoundWithCamera = false
-                                provider.bindToLifecycle(
-                                    lifecycleOwner,
-                                    selector,
-                                    preview,
-                                    imageCapture
-                                )
+                                }.getOrNull()
                             }
                         } else if (stampConfig.qrDetectionEnabled) {
                             imageAnalysis.setAnalyzer(qrAnalysisExecutor) { proxy ->
@@ -1475,8 +1560,8 @@ fun CameraScreen(
                                     proxy.close()
                                 }
                             }
-                            runCatching {
-                                isVideoBoundWithCamera = false
+                            isVideoBoundWithCamera = false
+                            finalCam = runCatching {
                                 provider.bindToLifecycle(
                                     lifecycleOwner,
                                     selector,
@@ -1484,32 +1569,72 @@ fun CameraScreen(
                                     imageCapture,
                                     imageAnalysis
                                 )
-                            }.getOrElse {
-                                provider.unbindAll()
+                            }.onFailure { err ->
+                                Log.w("CameraScreen", "QR analysis bind failed; dropping analyzer", err)
+                            }.getOrNull()
+
+                            if (finalCam == null) {
                                 imageAnalysis.clearAnalyzer()
-                                isVideoBoundWithCamera = false
+                                finalCam = runCatching {
+                                    provider.unbindAll()
+                                    provider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        selector,
+                                        preview,
+                                        imageCapture
+                                    )
+                                }.getOrNull()
+                            }
+                        } else {
+                            imageAnalysis.clearAnalyzer()
+                            isVideoBoundWithCamera = false
+                            finalCam = runCatching {
                                 provider.bindToLifecycle(
                                     lifecycleOwner,
                                     selector,
                                     preview,
                                     imageCapture
                                 )
-                            }
-                        } else {
-                            imageAnalysis.clearAnalyzer()
-                            isVideoBoundWithCamera = false
-                            provider.bindToLifecycle(
-                                lifecycleOwner,
-                                selector,
-                                preview,
-                                imageCapture
-                            )
+                            }.onFailure { err ->
+                                Log.w("CameraScreen", "Primary camera bind failed; trying legacy fallback", err)
+                            }.getOrNull()
                         }
 
-                        activeCamera = cam
-                        cam.cameraInfo.zoomState.value?.let { zState ->
-                            viewModel.updateZoomBounds(zState.minZoomRatio, zState.maxZoomRatio)
+                        // Tier 3 & 4: Legacy Android compatibility bind without ResolutionSelector
+                        // across every available camera selector.
+                        if (finalCam == null) {
+                            isVideoBoundWithCamera = false
+                            boundVideoCapture = null
+                            for (candidate in selectorCandidates) {
+                                val legacyResult = bindLegacyFallback(candidate)
+                                if (legacyResult != null) {
+                                    finalCam = legacyResult.first
+                                    finalImageCapture = legacyResult.second
+                                    break
+                                }
+                            }
                         }
+
+                        if (finalCam == null) {
+                            activeCamera = null
+                            boundImageCapture = null
+                            cameraErrorMessage = "Unable to open camera on this device. Close other camera apps and tap Retry."
+                            Log.e("CameraScreen", "All CameraX bind tiers failed on API ${android.os.Build.VERSION.SDK_INT}")
+                        } else {
+                            activeCamera = finalCam
+                            boundImageCapture = finalImageCapture
+                            cameraErrorMessage = null
+                            runCatching {
+                                finalCam.cameraInfo.zoomState.value?.let { zState ->
+                                    viewModel.updateZoomBounds(zState.minZoomRatio, zState.maxZoomRatio)
+                                }
+                            }
+                        }
+                    }.onFailure { err ->
+                        Log.e("CameraScreen", "ProcessCameraProvider init failed on API ${android.os.Build.VERSION.SDK_INT}", err)
+                        activeCamera = null
+                        boundImageCapture = null
+                        cameraErrorMessage = "Camera failed to start. Please tap Retry."
                     }
                 }, ContextCompat.getMainExecutor(context))
             }
@@ -2476,6 +2601,49 @@ fun CameraScreen(
                                 livePreviewContent(Modifier.fillMaxSize())
                             }
                             viewfinderOverlays(false, metrics, 0.dp, 0.dp)
+                            val errMsg = cameraErrorMessage
+                            if (errMsg != null) {
+                                Surface(
+                                    color = Color.Black.copy(alpha = 0.82f),
+                                    shape = RoundedCornerShape(18.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(24.dp)
+                                        .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp))
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(20.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PhotoCamera,
+                                            contentDescription = null,
+                                            tint = ShutterGold,
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                        Text(
+                                            text = errMsg,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = Color.White,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Button(
+                                            onClick = { cameraRetryTrigger += 1 },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = ShutterGold,
+                                                contentColor = Color(0xFF141619)
+                                            ),
+                                            shape = CircleShape,
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("camera_retry_button")
+                                        ) {
+                                            Text("Retry Camera", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -2926,9 +3094,12 @@ private fun PermissionOnboardingCard(
             Image(
                 painter = painterResource(id = R.drawable.img_brand_yv_logo),
                 contentDescription = "YVGPSCAM Brand Logo",
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .size(72.dp)
                     .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White)
+                    .padding(6.dp)
             )
             Text(
                 text = stringResource(R.string.permission_title_camera),
