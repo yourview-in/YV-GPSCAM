@@ -1385,7 +1385,14 @@ fun CameraScreen(
                 cameraRetryTrigger
             ) {
                 cameraErrorMessage = null
-                val cameraProviderFuture = ProcessCameraProvider.getInstance(context.applicationContext)
+                val cameraProviderFuture = runCatching {
+                    ProcessCameraProvider.getInstance(context.applicationContext)
+                }.onFailure { err ->
+                    Log.e("CameraScreen", "CameraProvider lookup failed synchronously", err)
+                    activeCamera = null
+                    boundImageCapture = null
+                    cameraErrorMessage = "Camera failed to start. Please tap Retry."
+                }.getOrNull() ?: return@LaunchedEffect
                 cameraProviderFuture.addListener({
                     if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
                         return@addListener
