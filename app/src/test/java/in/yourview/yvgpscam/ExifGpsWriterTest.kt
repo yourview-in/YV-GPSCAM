@@ -90,6 +90,24 @@ class ExifGpsWriterTest {
         assertNotNull(recovered)
         assertEquals(lat, recovered!![0], 0.0001)
         assertEquals(lon, recovered[1], 0.0001)
+
+        // Verify Android platform android.media.ExifInterface (used by Gallery/system apps) also parses lat/lon
+        val tempFile = java.io.File.createTempFile("platform_exif_check_", ".jpg", context.cacheDir)
+        try {
+            tempFile.writeBytes(tagged)
+            val platformExif = android.media.ExifInterface(tempFile.absolutePath)
+            val platformCoords = FloatArray(2)
+            assertTrue(
+                "Expected platform android.media.ExifInterface.getLatLong() to return true",
+                platformExif.getLatLong(platformCoords)
+            )
+            assertEquals(lat.toFloat(), platformCoords[0], 0.001f)
+            assertEquals(lon.toFloat(), platformCoords[1], 0.001f)
+            assertEquals("N", platformExif.getAttribute(android.media.ExifInterface.TAG_GPS_LATITUDE_REF))
+            assertEquals("E", platformExif.getAttribute(android.media.ExifInterface.TAG_GPS_LONGITUDE_REF))
+        } finally {
+            tempFile.delete()
+        }
     }
 
     @Test
@@ -144,5 +162,62 @@ class ExifGpsWriterTest {
         assertEquals(0, ExifGpsWriter.normalizeAzimuthDegrees(359.9f))
         assertEquals(5, ExifGpsWriter.normalizeAzimuthDegrees(725f))
         assertTrue(abs(ExifGpsWriter.normalizeAzimuthDegrees(-10f) - 350) == 0)
+    }
+
+    @Test
+    fun `LocationTelemetryManager getBestLastKnownLocationSync recovers persisted real fix across sessions`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("yvgpscam_last_address", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("last_fix_lat", "17.440081")
+            .putString("last_fix_lon", "78.348915")
+            .putString("last_fix_alt", "536.2")
+            .putLong("last_fix_time", System.currentTimeMillis() - (2L * 60L * 60L * 1000L)) // 2h ago (> 1h live window)
+            .apply()
+
+        val manager = `in`.yourview.yvgpscam.sensors.LocationTelemetryManager(context)
+        val recovered = manager.getBestLastKnownLocationSync()
+        assertNotNull("Expected 2h-old persisted real fix to be recovered for EXIF capture", recovered)
+        assertEquals(17.440081, recovered!!.latitude, 0.00001)
+        assertEquals(78.348915, recovered.longitude, 0.00001)
+        assertEquals(536.2, recovered.altitude, 0.1)
+    }
+
+    @Test
+    fun `MediaStoreSaver embeds EXIF GPS lat and lon into saved stamped photo bytes`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val saver = `in`.yourview.yvgpscam.camera.MediaStoreSaver(
+            context = context,
+            stampRenderer = `in`.yourview.yvgpscam.camera.PhotoStampRenderer(context)
+        )
+        val raw = createTestJpegBytes()
+        val lat = 19.076090
+        val lon = 72.877426
+        val tel = `in`.yourview.yvgpscam.data.model.GpsTelemetry(
+            latitude = lat,
+            longitude = lon,
+            altitudeMeters = 14.2,
+            compassAzimuth = 92f,
+            addressLine = "Mumbai, India"
+        )
+        val entity = saver.saveStampedJpegBytes(
+            jpegBytes = raw,
+            telemetry = tel,
+            config = `in`.yourview.yvgpscam.data.model.StampConfig(),
+            miniMapBitmap = null
+        ).getOrThrow()
+
+        assertEquals(lat, entity.latitude!!, 0.00001)
+        assertEquals(lon, entity.longitude!!, 0.00001)
+
+        val uri = android.net.Uri.parse(entity.mediaUri)
+        val readBack = `in`.yourview.yvgpscam.camera.ExifMetadataReader.readFromUri(context, uri.toString())
+        assertNotNull("Saved photo must contain EXIF GPS latitude", readBack.gpsLatitude)
+        assertNotNull("Saved photo must contain EXIF GPS longitude", readBack.gpsLongitude)
+        assertEquals(lat, readBack.gpsLatitude!!, 0.0001)
+        assertEquals(lon, readBack.gpsLongitude!!, 0.0001)
+        assertEquals("WGS-84", readBack.gpsMapDatum)
+        assertNotNull(readBack.gpsDateStamp)
+        assertNotNull(readBack.gpsTimeStamp)
     }
 }

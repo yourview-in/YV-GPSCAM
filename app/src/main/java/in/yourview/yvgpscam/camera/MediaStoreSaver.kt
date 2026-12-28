@@ -673,17 +673,19 @@ class MediaStoreSaver(
 
         if (!stamped.isRecycled) stamped.recycle()
 
-        // Immediately export to public DCIM/YVGPSCAM so the photo shows up in device Gallery right away;
-        // if immediate export fails for any transient reason, fall back to WorkManager retry.
+        // Write the exact verified EXIF-tagged JPEG bytes directly to public DCIM/YVGPSCAM so
+        // there is zero risk of MediaProvider/FUSE altering bytes during a copy round-trip.
         val exportedImmediately = runCatching {
-            DcimGalleryExporter.exportExifTaggedPhotoToPublicDcim(
+            DcimGalleryExporter.exportJpegBytesToPublicDcim(
                 context = context,
-                sourceUriString = uri.toString(),
+                jpegBytes = exifTaggedBytes,
                 displayName = fileName,
-                capturedAtMillis = now
+                capturedAtMillis = now,
+                width = width,
+                height = height
             )
         }.onFailure { err ->
-            Log.w("MediaStoreSaver", "Immediate DCIM gallery export failed; scheduling retry", err)
+            Log.w("MediaStoreSaver", "Immediate direct DCIM export failed; scheduling retry", err)
         }.getOrNull()
 
         if (exportedImmediately == null) {

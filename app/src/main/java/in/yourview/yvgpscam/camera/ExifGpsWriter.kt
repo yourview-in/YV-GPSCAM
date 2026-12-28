@@ -207,13 +207,12 @@ object ExifGpsWriter {
         imageWidth: Int = 0,
         imageHeight: Int = 0
     ): ByteArray {
-        val tempFile = File.createTempFile("yvgpscam_exif_", ".jpg", cacheDir)
-        return try {
-            FileOutputStream(tempFile).use { fos ->
-                fos.write(jpegBytes)
-                fos.flush()
-            }
-            val exif = ExifInterface(tempFile)
+        val expectCoords = hasValidCoordinates(latitude, longitude)
+        val fullPassResult = writeExifPass(
+            cacheDir = cacheDir,
+            jpegBytes = jpegBytes,
+            expectCoords = expectCoords
+        ) { exif ->
             applyStandardExifTags(
                 exif = exif,
                 timestampMillis = timestampMillis,
@@ -228,19 +227,63 @@ object ExifGpsWriter {
                 imageWidth = imageWidth,
                 imageHeight = imageHeight
             )
+        }
+        if (fullPassResult != null) return fullPassResult
+
+        // Failsafe Pass 2: write minimal core GPS tags only so nothing can prevent lat/lon persistence
+        if (expectCoords && latitude != null && longitude != null) {
+            val minimalPassResult = writeExifPass(
+                cacheDir = cacheDir,
+                jpegBytes = jpegBytes,
+                expectCoords = true
+            ) { exif ->
+                runCatching { exif.setLatLong(latitude, longitude) }.onFailure {
+                    runCatching {
+                        exif.setAttribute(ExifInterface.TAG_GPS_LATITUDE, toExifDmsRational(latitude))
+                        exif.setAttribute(ExifInterface.TAG_GPS_LATITUDE_REF, if (latitude >= 0.0) "N" else "S")
+                        exif.setAttribute(ExifInterface.TAG_GPS_LONGITUDE, toExifDmsRational(longitude))
+                        exif.setAttribute(ExifInterface.TAG_GPS_LONGITUDE_REF, if (longitude >= 0.0) "E" else "W")
+                    }
+                }
+                runCatching { exif.setAttribute(ExifInterface.TAG_GPS_MAP_DATUM, GPS_MAP_DATUM_WGS84) }
+                runCatching { exif.setAttribute(ExifInterface.TAG_GPS_DATESTAMP, toExifGpsDateStamp(timestampMillis)) }
+                runCatching { exif.setAttribute(ExifInterface.TAG_GPS_TIMESTAMP, toExifGpsTimeStamp(timestampMillis)) }
+            }
+            if (minimalPassResult != null) {
+                Log.i(TAG, "Recovered EXIF GPS embedding via minimal core GPS pass")
+                return minimalPassResult
+            }
+        }
+        return jpegBytes
+    }
+
+    private fun writeExifPass(
+        cacheDir: File,
+        jpegBytes: ByteArray,
+        expectCoords: Boolean,
+        writer: (ExifInterface) -> Unit
+    ): ByteArray? {
+        val tempFile = File.createTempFile("yvgpscam_exif_", ".jpg", cacheDir)
+        return try {
+            FileOutputStream(tempFile).use { fos ->
+                fos.write(jpegBytes)
+                fos.flush()
+            }
+            val exif = ExifInterface(tempFile)
+            writer(exif)
             exif.saveAttributes()
 
-            if (hasValidCoordinates(latitude, longitude)) {
+            if (expectCoords) {
                 val verify = runCatching { ExifInterface(tempFile).latLong }.getOrNull()
-                if (verify == null || verify.size < 2) {
-                    Log.w(TAG, "Post-save EXIF verification returned null latLong; caller will retry via fd")
-                    return jpegBytes
+                if (verify == null || verify.size < 2 || !hasValidCoordinates(verify[0], verify[1])) {
+                    Log.w(TAG, "Post-save EXIF verification returned invalid/null latLong")
+                    return null
                 }
             }
             tempFile.readBytes()
         } catch (err: Throwable) {
-            Log.w(TAG, "Temp-file EXIF embed failed; returning original bytes for fd fallback", err)
-            jpegBytes
+            Log.w(TAG, "EXIF embed pass failed", err)
+            null
         } finally {
             runCatching { tempFile.delete() }
         }

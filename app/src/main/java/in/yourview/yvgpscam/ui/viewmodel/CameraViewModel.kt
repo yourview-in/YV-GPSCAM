@@ -689,6 +689,24 @@ class CameraViewModel(
         return if (combined.latitude != null && combined.longitude != null) combined else live
     }
 
+    private suspend fun resolveCaptureTelemetry(): GpsTelemetry {
+        val current = currentCaptureTelemetry()
+        if (current.latitude?.isFinite() == true && current.longitude?.isFinite() == true) {
+            return current
+        }
+        val fallbackLoc = locationManager.awaitBestLocationForCapture(timeoutMs = 2_500L)
+            ?: return current
+        return current.copy(
+            latitude = fallbackLoc.latitude,
+            longitude = fallbackLoc.longitude,
+            altitudeMeters = current.altitudeMeters ?: if (fallbackLoc.hasAltitude()) fallbackLoc.altitude else null,
+            accuracyMeters = current.accuracyMeters ?: if (fallbackLoc.hasAccuracy()) fallbackLoc.accuracy else null,
+            provider = current.provider.ifBlank { fallbackLoc.provider.orEmpty().uppercase(java.util.Locale.US) },
+            signalState = if (fallbackLoc.provider == "last_known") GpsSignalState.COARSE else GpsSignalState.LOCKED,
+            lastUpdatedMillis = System.currentTimeMillis()
+        )
+    }
+
     fun saveCapturedPhoto(
         jpegBytes: ByteArray,
         isFrontCamera: Boolean,
@@ -698,7 +716,7 @@ class CameraViewModel(
     ) {
         viewModelScope.launch {
             _hudState.update { it.copy(isCapturing = true) }
-            val currentTel = currentCaptureTelemetry()
+            val currentTel = resolveCaptureTelemetry()
             val currentCfg = stampConfig.value
             val currentRatio = _hudState.value.aspectRatio
             val mapBmp = obtainCaptureMiniMapBitmap(currentTel, currentCfg)
@@ -725,9 +743,9 @@ class CameraViewModel(
                     it.copy(
                         isCapturing = false,
                         statusMessage = if (hasLatLon) {
-                            "Saved to Gallery with GPS • ${entity.displayName}"
+                            "Saved to Gallery with EXIF GPS • ${entity.displayName}"
                         } else {
-                            "Saved to Gallery • ${entity.displayName}"
+                            "Saved without GPS — enable Location for EXIF tags"
                         }
                     )
                 }
@@ -760,7 +778,7 @@ class CameraViewModel(
                     statusMessage = "Stamping GPS onto video..."
                 )
             }
-            val currentTel = currentCaptureTelemetry()
+            val currentTel = resolveCaptureTelemetry()
             val currentCfg = stampConfig.value
             val mapBmp = obtainCaptureMiniMapBitmap(currentTel, currentCfg)
 
@@ -795,7 +813,7 @@ class CameraViewModel(
     fun stampImportedPhoto(sourceUri: Uri) {
         viewModelScope.launch {
             _hudState.update { it.copy(isCapturing = true) }
-            val currentTel = currentCaptureTelemetry()
+            val currentTel = resolveCaptureTelemetry()
             val currentCfg = stampConfig.value
             val mapBmp = obtainCaptureMiniMapBitmap(currentTel, currentCfg)
 

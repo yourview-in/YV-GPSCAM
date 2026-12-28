@@ -39,9 +39,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
 import kotlin.math.abs
 
 class LocationTelemetryManager @JvmOverloads constructor(
@@ -339,6 +342,147 @@ class LocationTelemetryManager @JvmOverloads constructor(
         registerNativeLocationProviders()
         requestActiveSingleFix()
     }
+
+    private fun hasLocationPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.ACCESS_FINE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        return fine || coarse
+    }
+
+    @SuppressLint("MissingPermission")
+    fun getBestLastKnownLocationSync(): Location? {
+        bestCurrentLocation?.takeIf { isValidCoord(it.latitude, it.longitude) }?.let { return it }
+
+        if (hasLocationPermission()) {
+            val mgr = systemLocationManager
+            if (mgr != null) {
+                val providers = buildList {
+                    add(LocationManager.GPS_PROVIDER)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        add(LocationManager.FUSED_PROVIDER)
+                    }
+                    add(LocationManager.NETWORK_PROVIDER)
+                    add(LocationManager.PASSIVE_PROVIDER)
+                }
+                var bestCandidate: Location? = null
+                for (provider in providers) {
+                    runCatching {
+                        if (mgr.allProviders.contains(provider)) {
+                            mgr.getLastKnownLocation(provider)?.let { loc ->
+                                if (isValidCoord(loc.latitude, loc.longitude) && isBetterLocation(loc, bestCandidate)) {
+                                    bestCandidate = loc
+                                }
+                            }
+                        }
+                    }
+                }
+                if (bestCandidate != null) {
+                    handleNewLocation(bestCandidate)
+                    return bestCandidate
+                }
+            }
+        }
+        return loadRecentPersistedLocationFallback(maxAgeMs = CAPTURED_EXIF_FALLBACK_MAX_AGE_MS)
+    }
+
+    @SuppressLint("MissingPermission")
+    suspend fun awaitBestLocationForCapture(timeoutMs: Long = 2_500L): Location? {
+        bestCurrentLocation?.takeIf { isValidCoord(it.latitude, it.longitude) }?.let { return it }
+        if (!hasLocationPermission()) {
+            return loadRecentPersistedLocationFallback(maxAgeMs = CAPTURED_EXIF_FALLBACK_MAX_AGE_MS)
+        }
+
+        // Fast synchronous check across system providers first (zero latency)
+        val mgr = systemLocationManager
+        if (mgr != null) {
+            val providers = buildList {
+                add(LocationManager.GPS_PROVIDER)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    add(LocationManager.FUSED_PROVIDER)
+                }
+                add(LocationManager.NETWORK_PROVIDER)
+                add(LocationManager.PASSIVE_PROVIDER)
+            }
+            var bestCandidate: Location? = null
+            for (provider in providers) {
+                runCatching {
+                    if (mgr.allProviders.contains(provider)) {
+                        mgr.getLastKnownLocation(provider)?.let { loc ->
+                            if (isValidCoord(loc.latitude, loc.longitude) && isBetterLocation(loc, bestCandidate)) {
+                                bestCandidate = loc
+                            }
+                        }
+                    }
+                }
+            }
+            if (bestCandidate != null) {
+                handleNewLocation(bestCandidate)
+                return bestCandidate
+            }
+        }
+
+        // Briefly await a real live fix from Play Services or native GPS/Network provider
+        val liveFix = withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine<Location?> { cont ->
+                val resolved = AtomicBoolean(false)
+                val cts = CancellationTokenSource()
+                val nativeSignals = mutableListOf<CancellationSignal>()
+
+                fun completeOnce(loc: Location?) {
+                    if (loc != null && isValidCoord(loc.latitude, loc.longitude) && resolved.compareAndSet(false, true)) {
+                        handleNewLocation(loc)
+                        if (cont.isActive) cont.resume(loc)
+                    }
+                }
+
+                cont.invokeOnCancellation {
+                    runCatching { cts.cancel() }
+                    nativeSignals.forEach { runCatching { it.cancel() } }
+                }
+
+                runCatching {
+                    val client = fusedClient
+                    if (client != null) {
+                        client.lastLocation.addOnSuccessListener { completeOnce(it) }
+                        client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
+                            .addOnSuccessListener { completeOnce(it) }
+                    }
+                }
+
+                if (mgr != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val activeProviders = listOf(
+                        LocationManager.GPS_PROVIDER,
+                        LocationManager.NETWORK_PROVIDER
+                    )
+                    for (provider in activeProviders) {
+                        runCatching {
+                            if (mgr.isProviderEnabled(provider)) {
+                                val signal = CancellationSignal()
+                                nativeSignals.add(signal)
+                                mgr.getCurrentLocation(
+                                    provider,
+                                    signal,
+                                    ContextCompat.getMainExecutor(context)
+                                ) { loc -> completeOnce(loc) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return liveFix
+            ?: bestCurrentLocation?.takeIf { isValidCoord(it.latitude, it.longitude) }
+            ?: loadRecentPersistedLocationFallback(maxAgeMs = CAPTURED_EXIF_FALLBACK_MAX_AGE_MS)
+    }
+
+    private fun isValidCoord(lat: Double, lon: Double): Boolean =
+        lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
 
     @SuppressLint("MissingPermission")
     private fun seedFromLastKnownLocation() {
@@ -735,11 +879,14 @@ class LocationTelemetryManager @JvmOverloads constructor(
         editor.apply()
     }
 
-    private fun loadRecentPersistedLocationFallback(): Location? {
+    private fun loadRecentPersistedLocationFallback(
+        maxAgeMs: Long = PERSISTED_FIX_MAX_AGE_MS
+    ): Location? {
         val lat = addressCachePrefs.getString(KEY_LAST_FIX_LAT, null)?.toDoubleOrNull() ?: return null
         val lon = addressCachePrefs.getString(KEY_LAST_FIX_LON, null)?.toDoubleOrNull() ?: return null
+        if (!isValidCoord(lat, lon)) return null
         val fixTime = addressCachePrefs.getLong(KEY_LAST_FIX_TIME, 0L)
-        if (fixTime <= 0L || (System.currentTimeMillis() - fixTime) > PERSISTED_FIX_MAX_AGE_MS) {
+        if (fixTime <= 0L || (System.currentTimeMillis() - fixTime) > maxAgeMs) {
             return null
         }
         return Location(PROVIDER_PERSISTED_CACHE).apply {
@@ -854,6 +1001,7 @@ class LocationTelemetryManager @JvmOverloads constructor(
         private const val KEY_LAST_FIX_ALT = "last_fix_alt"
         private const val KEY_LAST_FIX_TIME = "last_fix_time"
         private const val PERSISTED_FIX_MAX_AGE_MS = 60 * 60 * 1000L
+        private const val CAPTURED_EXIF_FALLBACK_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L
         private const val PERSISTED_FIX_MIN_INTERVAL_MS = 15_000L
         private const val PERSISTED_FIX_MIN_DISPLACEMENT_METERS = 25f
         private const val OFFLINE_ADDRESS_REUSE_METERS = 300f

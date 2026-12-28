@@ -116,6 +116,82 @@ object DcimExportScheduler {
 object DcimGalleryExporter {
     const val PUBLIC_DCIM_SUBDIR = "YVGPSCAM"
 
+    fun exportJpegBytesToPublicDcim(
+        context: Context,
+        jpegBytes: ByteArray,
+        displayName: String,
+        capturedAtMillis: Long,
+        width: Int = 0,
+        height: Int = 0
+    ): Uri? {
+        if (jpegBytes.isEmpty() || displayName.isBlank()) return null
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            findExistingDcimUri(context, displayName)?.let { return it }
+
+            val resolver = context.contentResolver
+            val nowSec = capturedAtMillis / 1000L
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/$PUBLIC_DCIM_SUBDIR")
+                put(MediaStore.Images.Media.DATE_TAKEN, capturedAtMillis)
+                put(MediaStore.Images.Media.DATE_ADDED, nowSec)
+                put(MediaStore.Images.Media.DATE_MODIFIED, nowSec)
+                if (width > 0) put(MediaStore.Images.Media.WIDTH, width)
+                if (height > 0) put(MediaStore.Images.Media.HEIGHT, height)
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val insertedUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return null
+
+            var completed = false
+            try {
+                resolver.openOutputStream(insertedUri)?.use { out ->
+                    out.write(jpegBytes)
+                    out.flush()
+                } ?: throw IllegalStateException("Unable to open DCIM output stream")
+
+                val publishValues = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                    put(MediaStore.Images.Media.DATE_MODIFIED, System.currentTimeMillis() / 1000L)
+                }
+                resolver.update(insertedUri, publishValues, null, null)
+                runCatching {
+                    resolver.notifyChange(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, null)
+                }
+                completed = true
+                insertedUri
+            } finally {
+                if (!completed) {
+                    runCatching { resolver.delete(insertedUri, null, null) }
+                }
+            }
+        } else {
+            val outDir = resolveLegacyDcimDirectory(context)
+            val outFile = File(outDir, displayName)
+            if (outFile.exists() && outFile.length() > 0L) {
+                return runCatching {
+                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+                }.getOrElse { Uri.fromFile(outFile) }
+            }
+            FileOutputStream(outFile).use { fos ->
+                fos.write(jpegBytes)
+                fos.flush()
+            }
+            runCatching {
+                MediaScannerConnection.scanFile(
+                    context.applicationContext,
+                    arrayOf(outFile.absolutePath),
+                    arrayOf("image/jpeg"),
+                    null
+                )
+            }
+            runCatching {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+            }.getOrElse { Uri.fromFile(outFile) }
+        }
+    }
+
     fun exportExifTaggedPhotoToPublicDcim(
         context: Context,
         sourceUriString: String,
