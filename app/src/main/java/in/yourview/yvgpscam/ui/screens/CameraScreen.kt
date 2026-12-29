@@ -84,6 +84,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -282,8 +283,47 @@ private data class CameraResponsiveMetrics(
 private fun computeCameraResponsiveMetrics(maxWidth: Dp, maxHeight: Dp): CameraResponsiveMetrics {
     val compactWidth = maxWidth < 360.dp
     val mediumWidth = maxWidth < 412.dp
+    val shortHeight = maxHeight < 560.dp
     val compactHeight = maxHeight < 660.dp
     return when {
+        shortHeight -> CameraResponsiveMetrics(
+            topBarHeight = 44.dp,
+            topBarHorizontalPadding = 8.dp,
+            topTouchSize = 38.dp,
+            topButtonSize = 34.dp,
+            topIconSize = 17.dp,
+            topCapsuleHPadding = 2.dp,
+            topCapsuleVPadding = 2.dp,
+            topCapsuleSpacing = 0.dp,
+            statusFontSize = 8.5.sp,
+            statusIconSize = 11.dp,
+            statusHPadding = 7.dp,
+            statusVPadding = 3.5.dp,
+            zoomItemMinWidth = 34.dp,
+            zoomItemMinHeight = 30.dp,
+            zoomCircleSize = 24.dp,
+            zoomFontSize = 9.sp,
+            miniPillHPadding = 7.dp,
+            miniPillVPadding = 4.dp,
+            miniPillIconSize = 12.dp,
+            miniPillFontSize = 9.5.sp,
+            miniPillMinHeight = 28.dp,
+            modeMinHeight = 30.dp,
+            modeHPadding = 7.dp,
+            modeVPadding = 4.dp,
+            modeIconSize = 11.dp,
+            modeFontSize = 9.sp,
+            podCircleSize = 34.dp,
+            podIconSize = 16.dp,
+            podLabelFontSize = 8.5.sp,
+            podSpacing = 2.dp,
+            shutterOuterSize = 56.dp,
+            shutterInnerSize = 50.dp,
+            shutterIconSize = 20.dp,
+            deckSpacing = 4.dp,
+            deckBottomPadding = 4.dp,
+            fallbackDeckHeight = 160.dp
+        )
         compactWidth -> CameraResponsiveMetrics(
             topBarHeight = 48.dp,
             topBarHorizontalPadding = 6.dp,
@@ -1138,6 +1178,8 @@ fun CameraScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 760.dp)
+                    .align(Alignment.CenterHorizontally)
                     .height(metrics.topBarHeight)
                     .padding(horizontal = metrics.topBarHorizontalPadding)
                     .testTag("camera_quick_settings_bar"),
@@ -1165,7 +1207,11 @@ fun CameraScreen(
                 ModernFloatingCapsule(
                     horizontalPadding = metrics.topCapsuleHPadding,
                     verticalPadding = metrics.topCapsuleVPadding,
-                    itemSpacing = metrics.topCapsuleSpacing
+                    itemSpacing = metrics.topCapsuleSpacing,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .padding(horizontal = 4.dp)
+                        .horizontalScroll(rememberScrollState())
                 ) {
                     ModernGlassCircleButton(
                         icon = flashIcon,
@@ -2350,6 +2396,7 @@ fun CameraScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 640.dp)
                     .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -3090,11 +3137,14 @@ private fun PermissionOnboardingCard(
         shape = RoundedCornerShape(24.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .widthIn(max = 460.dp)
             .padding(16.dp)
             .border(1.dp, ObsidianBorder, RoundedCornerShape(24.dp))
     ) {
         Column(
-            modifier = Modifier.padding(24.dp),
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {

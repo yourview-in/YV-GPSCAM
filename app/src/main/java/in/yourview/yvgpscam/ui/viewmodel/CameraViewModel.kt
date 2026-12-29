@@ -694,7 +694,7 @@ class CameraViewModel(
         if (current.latitude?.isFinite() == true && current.longitude?.isFinite() == true) {
             return current
         }
-        val fallbackLoc = locationManager.awaitBestLocationForCapture(timeoutMs = 2_500L)
+        val fallbackLoc = locationManager.awaitBestLocationForCapture(timeoutMs = 3_500L)
             ?: return current
         return current.copy(
             latitude = fallbackLoc.latitude,

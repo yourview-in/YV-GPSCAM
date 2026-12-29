@@ -455,21 +455,50 @@ class LocationTelemetryManager @JvmOverloads constructor(
                     }
                 }
 
-                if (mgr != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                if (mgr != null) {
                     val activeProviders = listOf(
                         LocationManager.GPS_PROVIDER,
                         LocationManager.NETWORK_PROVIDER
                     )
-                    for (provider in activeProviders) {
-                        runCatching {
-                            if (mgr.isProviderEnabled(provider)) {
-                                val signal = CancellationSignal()
-                                nativeSignals.add(signal)
-                                mgr.getCurrentLocation(
-                                    provider,
-                                    signal,
-                                    ContextCompat.getMainExecutor(context)
-                                ) { loc -> completeOnce(loc) }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        for (provider in activeProviders) {
+                            runCatching {
+                                if (mgr.isProviderEnabled(provider)) {
+                                    val signal = CancellationSignal()
+                                    nativeSignals.add(signal)
+                                    mgr.getCurrentLocation(
+                                        provider,
+                                        signal,
+                                        ContextCompat.getMainExecutor(context)
+                                    ) { loc -> completeOnce(loc) }
+                                }
+                            }
+                        }
+                    } else {
+                        val oneShotListener = object : LocationListener {
+                            override fun onLocationChanged(loc: Location) {
+                                runCatching { mgr.removeUpdates(this) }
+                                completeOnce(loc)
+                            }
+                            @Deprecated("Deprecated in Android API 29")
+                            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+                            override fun onProviderEnabled(provider: String) = Unit
+                            override fun onProviderDisabled(provider: String) = Unit
+                        }
+                        cont.invokeOnCancellation {
+                            runCatching { mgr.removeUpdates(oneShotListener) }
+                        }
+                        for (provider in activeProviders) {
+                            runCatching {
+                                if (mgr.isProviderEnabled(provider)) {
+                                    mgr.requestLocationUpdates(
+                                        provider,
+                                        0L,
+                                        0f,
+                                        oneShotListener,
+                                        Looper.getMainLooper()
+                                    )
+                                }
                             }
                         }
                     }
@@ -637,6 +666,7 @@ class LocationTelemetryManager @JvmOverloads constructor(
     }
 
     private fun handleNewLocation(location: Location) {
+        if (!isValidCoord(location.latitude, location.longitude)) return
         val currentBest = bestCurrentLocation
         if (!isBetterLocation(location, currentBest)) return
         bestCurrentLocation = location

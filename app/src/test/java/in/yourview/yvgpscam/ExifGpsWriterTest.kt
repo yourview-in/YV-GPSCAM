@@ -220,4 +220,210 @@ class ExifGpsWriterTest {
         assertNotNull(readBack.gpsDateStamp)
         assertNotNull(readBack.gpsTimeStamp)
     }
+
+    @Test
+    fun `raw JPEG APP1 TIFF GPS IFD binary matches strict exif-js and web parser requirements`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val raw = createTestJpegBytes()
+        val lat = 17.485102
+        val lon = 78.390575
+        val tagged = ExifGpsWriter.embedExifIntoJpegBytes(
+            cacheDir = context.cacheDir,
+            jpegBytes = raw,
+            timestampMillis = 1_798_535_983_000L, // 2026-12-29
+            latitude = lat,
+            longitude = lon,
+            altitudeMeters = 515.0,
+            compassAzimuth = 120f,
+            addressHeadline = "Kukatpally, Hyderabad",
+            customNote = "Site Check",
+            imageWidth = 64,
+            imageHeight = 64
+        )
+
+        // Walk JPEG markers from SOI
+        assertEquals(0xFF, tagged[0].toInt() and 0xFF)
+        assertEquals(0xD8, tagged[1].toInt() and 0xFF)
+        var pos = 2
+        val markers = mutableListOf<String>()
+        var exifSegmentStart = -1
+        var exifSegmentLength = 0
+        while (pos + 4 <= tagged.size) {
+            val ff = tagged[pos].toInt() and 0xFF
+            if (ff != 0xFF) break
+            val marker = tagged[pos + 1].toInt() and 0xFF
+            if (marker == 0xDA) {
+                markers.add("SOS@$pos")
+                break
+            }
+            val segLen = ((tagged[pos + 2].toInt() and 0xFF) shl 8) or (tagged[pos + 3].toInt() and 0xFF)
+            markers.add(String.format("0xFF%02X@%d(len=%d)", marker, pos, segLen))
+            if (marker == 0xE1 && pos + 10 <= tagged.size) {
+                val hdr = String(tagged, pos + 4, 6, Charsets.ISO_8859_1)
+                if (hdr == "Exif\u0000\u0000") {
+                    exifSegmentStart = pos + 10
+                    exifSegmentLength = segLen - 8
+                }
+            }
+            pos += 2 + segLen
+        }
+        println("JPEG markers: $markers")
+        assertEquals("Expected single canonical APP1 Exif segment immediately after SOI", 12, exifSegmentStart)
+        assertTrue("Expected APP1 Exif segment", exifSegmentLength >= 8)
+
+        fun u16(offset: Int, bigEndian: Boolean): Int {
+            val b0 = tagged[offset].toInt() and 0xFF
+            val b1 = tagged[offset + 1].toInt() and 0xFF
+            return if (bigEndian) (b0 shl 8) or b1 else (b1 shl 8) or b0
+        }
+        fun u32(offset: Int, bigEndian: Boolean): Long {
+            val b0 = (tagged[offset].toLong() and 0xFFL)
+            val b1 = (tagged[offset + 1].toLong() and 0xFFL)
+            val b2 = (tagged[offset + 2].toLong() and 0xFFL)
+            val b3 = (tagged[offset + 3].toLong() and 0xFFL)
+            return if (bigEndian) (b0 shl 24) or (b1 shl 16) or (b2 shl 8) or b3
+            else (b3 shl 24) or (b2 shl 16) or (b1 shl 8) or b0
+        }
+
+        val endianTag = String(tagged, exifSegmentStart, 2, Charsets.ISO_8859_1)
+        val bigEndian = endianTag == "MM"
+        println("TIFF endian: $endianTag, magic=${u16(exifSegmentStart + 2, bigEndian)}")
+        assertEquals("II", endianTag)
+        assertEquals(0x002A, u16(exifSegmentStart + 2, bigEndian))
+
+        val ifd0Off = u32(exifSegmentStart + 4, bigEndian).toInt()
+        val ifd0Abs = exifSegmentStart + ifd0Off
+        val ifd0Count = u16(ifd0Abs, bigEndian)
+        var gpsPointer = -1
+        var exifPointer = -1
+        val ifd0Tags = mutableListOf<String>()
+        var prevIfd0Tag = -1
+        for (i in 0 until ifd0Count) {
+            val entry = ifd0Abs + 2 + i * 12
+            val tag = u16(entry, bigEndian)
+            assertTrue("IFD0 tags must be strictly sorted ascending", tag > prevIfd0Tag)
+            prevIfd0Tag = tag
+            val type = u16(entry + 2, bigEndian)
+            val count = u32(entry + 4, bigEndian)
+            val valueRaw = u32(entry + 8, bigEndian)
+            ifd0Tags.add(String.format("0x%04X(type=%d,cnt=%d,val=%d)", tag, type, count, valueRaw))
+            if (tag == 0x8825) gpsPointer = valueRaw.toInt()
+            if (tag == 0x8769) exifPointer = valueRaw.toInt()
+        }
+        println("IFD0 ($ifd0Count entries): $ifd0Tags")
+        assertTrue("Expected GPSInfoIFDPointer (0x8825) in IFD0", gpsPointer > 0)
+        assertTrue("Expected ExifIFDPointer (0x8769) in IFD0", exifPointer > 0)
+
+        // Verify Exif Sub-IFD ascending order
+        val exifAbs = exifSegmentStart + exifPointer
+        val exifCount = u16(exifAbs, bigEndian)
+        var prevExifTag = -1
+        for (i in 0 until exifCount) {
+            val tag = u16(exifAbs + 2 + i * 12, bigEndian)
+            assertTrue("ExifIFD tags must be strictly sorted ascending", tag > prevExifTag)
+            prevExifTag = tag
+        }
+
+        // Verify GPS IFD ascending order and exact CIPA DC-008 types
+        val gpsAbs = exifSegmentStart + gpsPointer
+        val gpsCount = u16(gpsAbs, bigEndian)
+        val gpsTags = mutableListOf<String>()
+        var foundVersion = false
+        var foundLat = false
+        var foundLon = false
+        var foundProc = false
+        var foundLatRef = ""
+        var foundLonRef = ""
+        var prevGpsTag = -1
+        var exifJsLat = Double.NaN
+        var exifJsLon = Double.NaN
+        for (i in 0 until gpsCount) {
+            val entry = gpsAbs + 2 + i * 12
+            val tag = u16(entry, bigEndian)
+            assertTrue("GPS IFD tags must be strictly sorted ascending", tag > prevGpsTag)
+            prevGpsTag = tag
+            val type = u16(entry + 2, bigEndian)
+            val count = u32(entry + 4, bigEndian)
+            val valOff = u32(entry + 8, bigEndian)
+            val detail = when (type) {
+                5 -> { // URATIONAL
+                    val arrAbs = exifSegmentStart + valOff.toInt()
+                    val nums = LongArray(count.toInt())
+                    val dens = LongArray(count.toInt())
+                    val rats = (0 until count.toInt()).joinToString(",") { r ->
+                        val n = u32(arrAbs + r * 8, bigEndian)
+                        val d = u32(arrAbs + r * 8 + 4, bigEndian)
+                        assertTrue("RATIONAL denominator must be non-zero", d > 0L)
+                        nums[r] = n
+                        dens[r] = d
+                        "$n/$d"
+                    }
+                    if (tag == 0x0002) {
+                        foundLat = true
+                        assertEquals("GPSLatitude must be RATIONAL[3]", 3L, count)
+                        exifJsLat = (nums[0].toDouble() / dens[0]) + (nums[1].toDouble() / dens[1]) / 60.0 + (nums[2].toDouble() / dens[2]) / 3600.0
+                    }
+                    if (tag == 0x0004) {
+                        foundLon = true
+                        assertEquals("GPSLongitude must be RATIONAL[3]", 3L, count)
+                        exifJsLon = (nums[0].toDouble() / dens[0]) + (nums[1].toDouble() / dens[1]) / 60.0 + (nums[2].toDouble() / dens[2]) / 3600.0
+                    }
+                    rats
+                }
+                2 -> { // ASCII
+                    val s = if (count <= 4) {
+                        String(tagged, entry + 8, count.toInt(), Charsets.ISO_8859_1).trimEnd('\u0000')
+                    } else {
+                        String(tagged, exifSegmentStart + valOff.toInt(), count.toInt(), Charsets.ISO_8859_1).trimEnd('\u0000')
+                    }
+                    if (tag == 0x0001) foundLatRef = s
+                    if (tag == 0x0003) foundLonRef = s
+                    "'$s'"
+                }
+                1 -> { // BYTE
+                    val bytes = (0 until count.toInt().coerceAtMost(4)).map { b ->
+                        tagged[entry + 8 + b].toInt() and 0xFF
+                    }
+                    if (tag == 0x0000) {
+                        foundVersion = true
+                        assertEquals("GPSVersionID must be BYTE[4]", 4L, count)
+                        assertEquals("GPSVersionID must be [2, 2, 0, 0]", listOf(2, 2, 0, 0), bytes)
+                    }
+                    bytes.joinToString(",")
+                }
+                7 -> { // UNDEFINED
+                    val rawBytes = if (count <= 4) {
+                        tagged.copyOfRange(entry + 8, entry + 8 + count.toInt())
+                    } else {
+                        tagged.copyOfRange(exifSegmentStart + valOff.toInt(), exifSegmentStart + valOff.toInt() + count.toInt())
+                    }
+                    val txt = String(rawBytes, Charsets.ISO_8859_1)
+                    if (tag == 0x001B) {
+                        foundProc = true
+                        assertEquals("ASCII\u0000\u0000\u0000GPS", txt)
+                    }
+                    "UNDEFINED($txt)"
+                }
+                else -> "raw=0x${valOff.toString(16)}"
+            }
+            gpsTags.add(String.format("0x%04X(type=%d,cnt=%d)=%s", tag, type, count, detail))
+        }
+        println("ExifIFD ptr=$exifPointer | GPS IFD ($gpsCount entries): $gpsTags")
+        assertTrue("Expected GPSVersionID (0x0000) BYTE[4]=[2,2,0,0]", foundVersion)
+        assertTrue("Expected GPSLatitude (0x0002) in GPS IFD", foundLat)
+        assertTrue("Expected GPSLongitude (0x0004) in GPS IFD", foundLon)
+        assertTrue("Expected GPSProcessingMethod (0x001B) UNDEFINED", foundProc)
+        assertEquals("N", foundLatRef)
+        assertEquals("E", foundLonRef)
+        assertEquals(lat, exifJsLat, 0.00001)
+        assertEquals(lon, exifJsLon, 0.00001)
+
+        // Verify AndroidX ExifInterface reads our binary APP1 cleanly
+        val exif = ExifInterface(ByteArrayInputStream(tagged))
+        println("AndroidX getAttribute(LAT)=${exif.getAttribute(ExifInterface.TAG_GPS_LATITUDE)}")
+        println("AndroidX getAttribute(LON)=${exif.getAttribute(ExifInterface.TAG_GPS_LONGITUDE)}")
+        println("AndroidX getAttribute(VER)=${exif.getAttribute(ExifInterface.TAG_GPS_VERSION_ID)}")
+        println("AndroidX getAttribute(PROC)=${exif.getAttribute(ExifInterface.TAG_GPS_PROCESSING_METHOD)}")
+        println("AndroidX getAttribute(TIME)=${exif.getAttribute(ExifInterface.TAG_GPS_TIMESTAMP)}")
+    }
 }
