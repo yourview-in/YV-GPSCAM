@@ -674,6 +674,7 @@ private fun YvGpsCamApp(
                                 onOpenImageOnMap = { navController.navigate(ImageOnMapRoute()) },
                                 onOpenOfflineMaps = { navigateTopLevel(OfflineMapsRoute) },
                                 onOpenCloudSync = { navigateTopLevel(CloudSyncRoute) },
+                                onOpenFileName = { navController.navigate(FileNameRoute) },
                                 autoPushUpdatesEnabled = autoPushUpdates,
                                 autoOpenAfterUpdateEnabled = autoOpenAfterUpdate,
                                 manifestFeedUrl = manifestFeedUrl,

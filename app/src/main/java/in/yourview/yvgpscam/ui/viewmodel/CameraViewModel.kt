@@ -81,6 +81,7 @@ data class CameraHudState(
     val maxZoomRatio: Float = 6f,
     val isCapturing: Boolean = false,
     val isFullScreenCamera: Boolean = true,
+    val isStampOverlayHidden: Boolean = false,
     val detectedQrText: String? = null,
     val statusMessage: String? = null
 )
@@ -336,17 +337,32 @@ class CameraViewModel(
         locationManager.stopCompass()
     }
 
+    private var lastBackZoomRatio: Float = 1f
+    private var lastFrontZoomRatio: Float = 1f
+
     fun toggleLensFacing() {
         _hudState.update {
+            val switchingToFront = it.lensFacing == CameraSelector.LENS_FACING_BACK
+            if (switchingToFront) {
+                lastBackZoomRatio = it.zoomRatio
+            } else {
+                lastFrontZoomRatio = it.zoomRatio
+            }
+            val nextLens = if (switchingToFront) {
+                CameraSelector.LENS_FACING_FRONT
+            } else {
+                CameraSelector.LENS_FACING_BACK
+            }
+            val restoredZoom = if (switchingToFront) lastFrontZoomRatio else lastBackZoomRatio
             it.copy(
-                lensFacing = if (it.lensFacing == CameraSelector.LENS_FACING_BACK) {
-                    CameraSelector.LENS_FACING_FRONT
-                } else {
-                    CameraSelector.LENS_FACING_BACK
-                },
-                zoomRatio = 1f
+                lensFacing = nextLens,
+                zoomRatio = restoredZoom.coerceIn(0.4f, 20f)
             )
         }
+    }
+
+    fun toggleStampOverlayHidden() {
+        _hudState.update { it.copy(isStampOverlayHidden = !it.isStampOverlayHidden) }
     }
 
     fun cycleFlashMode() {
@@ -478,7 +494,16 @@ class CameraViewModel(
     }
 
     fun setZoomRatio(ratio: Float) {
-        _hudState.update { it.copy(zoomRatio = ratio.coerceIn(it.minZoomRatio, it.maxZoomRatio)) }
+        if (!ratio.isFinite()) return
+        _hudState.update {
+            val clamped = ratio.coerceIn(it.minZoomRatio, it.maxZoomRatio)
+            if (it.lensFacing == CameraSelector.LENS_FACING_BACK) {
+                lastBackZoomRatio = clamped
+            } else {
+                lastFrontZoomRatio = clamped
+            }
+            it.copy(zoomRatio = clamped)
+        }
     }
 
     fun adjustZoomByDelta(delta: Float) {
@@ -490,7 +515,13 @@ class CameraViewModel(
         val action = stampConfig.value.volumeButtonAction
         if (action == VolumeButtonAction.OFF) return false
         if (action == VolumeButtonAction.ZOOM) {
-            adjustZoomByDelta(if (isUp) 0.5f else -0.5f)
+            val current = _hudState.value.zoomRatio
+            val step = when {
+                current < 2f -> 0.25f
+                current < 5f -> 0.5f
+                else -> 1f
+            }
+            adjustZoomByDelta(if (isUp) step else -step)
         } else {
             _volumeEvents.tryEmit(action)
         }
@@ -498,13 +529,19 @@ class CameraViewModel(
     }
 
     fun updateZoomBounds(minZoom: Float, maxZoom: Float) {
-        val safeMin = minZoom.coerceIn(0.4f, 1f)
-        val safeMax = maxZoom.coerceIn(1f, 10f)
+        val safeMin = if (minZoom.isFinite()) minZoom.coerceIn(0.4f, 1f) else 1f
+        val safeMax = if (maxZoom.isFinite()) maxZoom.coerceIn(1f, 20f) else 1f
         _hudState.update {
+            val clamped = it.zoomRatio.coerceIn(safeMin, safeMax)
+            if (it.lensFacing == CameraSelector.LENS_FACING_BACK) {
+                lastBackZoomRatio = clamped
+            } else {
+                lastFrontZoomRatio = clamped
+            }
             it.copy(
                 minZoomRatio = safeMin,
                 maxZoomRatio = safeMax,
-                zoomRatio = it.zoomRatio.coerceIn(safeMin, safeMax)
+                zoomRatio = clamped
             )
         }
     }
@@ -712,6 +749,7 @@ class CameraViewModel(
         isFrontCamera: Boolean,
         deviceOrientationDegrees: Int = 0,
         triggerShareImmediately: Boolean = false,
+        previewAspectRatio: Float? = null,
         onSaved: (Long) -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -729,7 +767,8 @@ class CameraViewModel(
                 mirrorHorizontal = isFrontCamera && currentCfg.mirrorFrontCamera,
                 isFrontCamera = isFrontCamera,
                 deviceOrientationDegrees = deviceOrientationDegrees,
-                targetAspectRatio = currentRatio
+                targetAspectRatio = currentRatio,
+                customCropAspectRatio = previewAspectRatio
             )
 
             result.onSuccess { entity ->

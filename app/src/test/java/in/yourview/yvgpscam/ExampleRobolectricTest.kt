@@ -999,7 +999,8 @@ class ExampleRobolectricTest {
         assertNotNull(parsed)
         assertEquals(10200, parsed!!.availableVersionCode)
         assertEquals("1.2.0", parsed.availableVersionLabel)
-        assertEquals("https://github.com/yvgpscam/releases/tag/v1.2.0", parsed.storeUrl)
+        assertNull("GitHub update URLs must never be pushed", parsed.storeUrl)
+        assertFalse(parsed.isImmediateRequired)
 
         coordinator.setAutoPushEnabled(false)
         assertFalse(coordinator.autoPushEnabled.value)

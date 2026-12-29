@@ -19,7 +19,11 @@
     <string name="camera_collection">गैलरी</string>
     <string name="camera_locations">स्थान</string>
     <string name="camera_file_name">फ़ाइल नाम</string>
+    <string name="camera_flip">कैमरा बदलें</string>
     <string name="camera_template">टेम्पलेट</string>
+    <string name="camera_hide_template">टेम्पलेट छिपाएं</string>
+    <string name="camera_show_template">टेम्पलेट दिखाएं</string>
+    <string name="camera_template_hidden_hint">टेम्पलेट प्रीव्यू छिपा है — फोटो फिर भी स्टैम्प होगी</string>
     <string name="camera_tool_grid">ग्रिड</string>
     <string name="camera_tool_timer">टाइमर</string>
     <string name="camera_tool_full_view">पूर्ण दृश्य</string>
@@ -30,7 +34,7 @@
     <string name="camera_tool_mirror">मिरर</string>
     <string name="camera_tool_voice">आवाज़</string>
     <string name="camera_tool_offline">ऑफ़लाइन</string>
-    <string name="camera_pill_add_text">टेक्स्ट जोड़ें</string>
+    <string name="camera_pill_add_text">नोट जोड़ें</string>
     <string name="camera_pill_note_added">नोट जोड़ा गया</string>
     <string name="camera_pill_stamp_photo">फोटो स्टैम्प</string>
     <string name="camera_pill_google_drive">Google ड्राइव</string>

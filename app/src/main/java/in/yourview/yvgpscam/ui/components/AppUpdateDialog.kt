@@ -54,13 +54,13 @@ fun AppUpdateDialog(
 ) {
     AlertDialog(
         onDismissRequest = {
-            if (!updateState.isImmediateRequired && !updateState.isDownloaded) {
+            if (!updateState.isDownloading) {
                 onDismiss()
             }
         },
         properties = DialogProperties(
-            dismissOnBackPress = !updateState.isImmediateRequired && !updateState.isDownloaded,
-            dismissOnClickOutside = !updateState.isImmediateRequired && !updateState.isDownloaded
+            dismissOnBackPress = !updateState.isDownloading,
+            dismissOnClickOutside = !updateState.isDownloading
         ),
         modifier = Modifier.testTag("update_popup_dialog"),
         title = {
@@ -83,7 +83,6 @@ fun AppUpdateDialog(
                     Surface(
                         color = when {
                             updateState.isDownloaded -> TelemetryEmerald.copy(alpha = 0.20f)
-                            updateState.isImmediateRequired -> MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
                             else -> ShutterGold.copy(alpha = 0.20f)
                         },
                         shape = RoundedCornerShape(6.dp)
@@ -91,15 +90,13 @@ fun AppUpdateDialog(
                         Text(
                             text = when {
                                 updateState.isDownloaded -> "READY TO INSTALL"
-                                updateState.isImmediateRequired -> "UPDATE REQUIRED"
-                                else -> "NEW UPDATE AVAILABLE"
+                                else -> "PLAY STORE UPDATE"
                             },
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = when {
                                 updateState.isDownloaded -> TelemetryEmerald
-                                updateState.isImmediateRequired -> MaterialTheme.colorScheme.error
                                 else -> ShutterGold
                             },
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -109,7 +106,6 @@ fun AppUpdateDialog(
                     Text(
                         text = when {
                             updateState.isDownloaded -> "Restart YVGPSCAM"
-                            updateState.isImmediateRequired -> "Update Required"
                             else -> "Update YVGPSCAM"
                         },
                         style = MaterialTheme.typography.titleMedium,
@@ -223,13 +219,13 @@ fun AppUpdateDialog(
                         text = updateState.statusDetail,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.sp,
-                        color = if (updateState.isImmediateRequired) MaterialTheme.colorScheme.error else TelemetryEmerald
+                        color = TelemetryEmerald
                     )
                 }
 
-                if (updateState.isImmediateRequired && !updateState.isDownloaded) {
+                if (!updateState.isDownloaded) {
                     Text(
-                        text = "Tip: Enable Auto-update in Google Play for automatic background updates.",
+                        text = "Updates are served exclusively from Google Play. Tap Later anytime to continue using the current version.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -271,7 +267,7 @@ fun AppUpdateDialog(
             }
         },
         dismissButton = {
-            if (!updateState.isImmediateRequired && !updateState.isDownloaded) {
+            if (!updateState.isDownloading) {
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier

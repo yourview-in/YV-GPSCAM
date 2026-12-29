@@ -190,6 +190,7 @@ fun CameraQuickToolsDrawer(
                     QuickToolTile(
                         icon = Icons.Rounded.AspectRatio,
                         label = "Ratio ${hudState.aspectRatio.label}",
+                        contentDescription = "Aspect Ratio ${hudState.aspectRatio.label}",
                         active = hudState.aspectRatio.label != "3:4",
                         onClick = onCycleRatio,
                         testTag = "quick_tool_ratio",
@@ -245,6 +246,7 @@ fun CameraQuickToolsDrawer(
                     QuickToolTile(
                         icon = Icons.Rounded.MotionPhotosAuto,
                         label = if (isAutoCaptureMode) "Auto ${hudState.autoCaptureIntervalSeconds}s" else stringResource(R.string.camera_tool_auto_cap),
+                        contentDescription = if (isAutoCaptureMode) "Auto Capture every ${hudState.autoCaptureIntervalSeconds} seconds" else "Auto Capture",
                         active = isAutoCaptureMode,
                         activeColor = TelemetryEmerald,
                         onClick = onToggleAutoCapture,
@@ -414,7 +416,8 @@ fun CameraQuickToolsDrawer(
                     ) {
                         DrawerPillButton(
                             icon = Icons.Rounded.AddLocationAlt,
-                            label = "Pos: ${config.stampPosition.shortLabel}",
+                            label = "Position: ${config.stampPosition.shortLabel}",
+                            contentDescription = "Stamp Position: ${config.stampPosition.displayName}",
                             accent = Color.White,
                             onClick = onCycleStampPosition,
                             testTag = "camera_stamp_position_button",
@@ -480,6 +483,7 @@ private fun DrawerPillButton(
     onClick: () -> Unit,
     testTag: String,
     modifier: Modifier = Modifier,
+    contentDescription: String = label,
     minHeight: Dp = 46.dp,
     fontSize: TextUnit = 12.sp,
     horizontalPadding: Dp = 12.dp
@@ -501,7 +505,7 @@ private fun DrawerPillButton(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = label,
+                contentDescription = contentDescription,
                 tint = accent,
                 modifier = Modifier.size(16.dp)
             )
@@ -527,6 +531,7 @@ private fun QuickToolTile(
     onClick: () -> Unit,
     testTag: String,
     modifier: Modifier = Modifier,
+    contentDescription: String = label,
     activeColor: Color = ShutterGold,
     circleSize: Dp = 44.dp,
     iconSize: Dp = 20.dp,
@@ -572,7 +577,7 @@ private fun QuickToolTile(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = label,
+                contentDescription = contentDescription,
                 tint = if (active) Color(0xFF141619) else Color.White,
                 modifier = Modifier.size(iconSize)
             )

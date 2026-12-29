@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.AdsClick
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.HighQuality
@@ -163,6 +164,7 @@ fun SettingsScreen(
     onOpenImageOnMap: () -> Unit,
     onOpenOfflineMaps: () -> Unit,
     onOpenCloudSync: () -> Unit,
+    onOpenFileName: () -> Unit = {},
     autoPushUpdatesEnabled: Boolean = true,
     autoOpenAfterUpdateEnabled: Boolean = true,
     manifestFeedUrl: String = "",
@@ -489,6 +491,18 @@ fun SettingsScreen(
                         },
                         testTag = "settings_auto_save_original_switch"
                     )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavigationRow(
+                        icon = Icons.Default.DriveFileRenameOutline,
+                        title = stringResource(R.string.camera_file_name),
+                        subtitle = if (config.customFileNameEnabled) {
+                            "Custom file naming enabled (tap to configure)"
+                        } else {
+                            "Default timestamped filename (tap to customize)"
+                        },
+                        onClick = onOpenFileName,
+                        testTag = "settings_file_name_row"
+                    )
                 }
             }
 
@@ -651,14 +665,6 @@ fun SettingsScreen(
                         checked = autoOpenAfterUpdateEnabled,
                         onCheckedChange = onToggleAutoOpenAfterUpdate,
                         testTag = "settings_auto_open_after_update_switch"
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsNavigationRow(
-                        icon = Icons.Default.Link,
-                        title = stringResource(R.string.settings_update_feed_url),
-                        subtitle = manifestFeedUrl.ifBlank { "Default YVGPSCAM update channel (tap to set custom URL)" },
-                        onClick = { activeDialog = SettingsChoiceDialog.UPDATE_FEED_URL },
-                        testTag = "settings_update_feed_url_row"
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsNavigationRow(

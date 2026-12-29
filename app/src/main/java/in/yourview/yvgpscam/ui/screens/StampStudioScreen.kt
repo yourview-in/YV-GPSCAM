@@ -152,7 +152,7 @@ fun StampStudioScreen(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back to camera",
+                    contentDescription = "Back",
                     tint = MaterialTheme.colorScheme.onBackground
                 )
             }

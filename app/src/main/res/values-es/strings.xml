@@ -18,19 +18,23 @@
 
     <string name="camera_collection">Galería</string>
     <string name="camera_locations">Lugares</string>
-    <string name="camera_file_name">Archivo</string>
+    <string name="camera_file_name">Nombre arch.</string>
+    <string name="camera_flip">Cambiar cámara</string>
     <string name="camera_template">Plantilla</string>
+    <string name="camera_hide_template">Ocultar plantilla</string>
+    <string name="camera_show_template">Mostrar plantilla</string>
+    <string name="camera_template_hidden_hint">Vista previa oculta — la foto sí se sellará</string>
     <string name="camera_tool_grid">Cuadrícula</string>
     <string name="camera_tool_timer">Temporizador</string>
     <string name="camera_tool_full_view">Completa</string>
-    <string name="camera_tool_auto_cap">Auto Cap.</string>
+    <string name="camera_tool_auto_cap">Auto</string>
     <string name="camera_tool_burst">Ráfaga</string>
     <string name="camera_tool_torch">Linterna</string>
     <string name="camera_tool_level">Nivel</string>
     <string name="camera_tool_mirror">Espejo</string>
     <string name="camera_tool_voice">Voz</string>
     <string name="camera_tool_offline">Sin red</string>
-    <string name="camera_pill_add_text">Añadir texto</string>
+    <string name="camera_pill_add_text">Añadir nota</string>
     <string name="camera_pill_note_added">Nota añadida</string>
     <string name="camera_pill_stamp_photo">Sellar foto</string>
     <string name="camera_pill_google_drive">Google Drive</string>

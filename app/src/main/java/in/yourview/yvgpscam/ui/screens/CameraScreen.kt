@@ -27,6 +27,9 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCase
+import androidx.camera.core.UseCaseGroup
+import androidx.camera.core.ZoomState
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -53,6 +56,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -88,6 +92,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
 import androidx.compose.material.icons.rounded.BurstMode
 import androidx.compose.material.icons.rounded.Close
@@ -104,6 +109,8 @@ import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.FlipCameraAndroid
 import androidx.compose.material.icons.rounded.GpsOff
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -114,6 +121,7 @@ import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.StayCurrentPortrait
@@ -126,12 +134,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -184,6 +196,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -581,6 +594,18 @@ fun CameraScreen(
     var exposureIndex by remember { mutableIntStateOf(0) }
     var autoCaptureJob by remember { mutableStateOf<Job?>(null) }
     var autoCaptureProgress by remember { mutableFloatStateOf(0f) }
+    var previewFrameWidthPx by remember { mutableIntStateOf(0) }
+    var previewFrameHeightPx by remember { mutableIntStateOf(0) }
+    var livePreviewView by remember { mutableStateOf<PreviewView?>(null) }
+    var showZoomSlider by remember { mutableStateOf(false) }
+    var isPinchingZoom by remember { mutableStateOf(false) }
+    var zoomSliderInteractionTick by remember { mutableIntStateOf(0) }
+    var flipIconRotationTarget by remember { mutableFloatStateOf(0f) }
+    val flipIconRotation by animateFloatAsState(
+        targetValue = flipIconRotationTarget,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 360f),
+        label = "cameraFlipSpin"
+    )
 
     LaunchedEffect(Unit) {
         if (!hasCameraPermission || !hasLocationPermission) {
@@ -598,6 +623,48 @@ fun CameraScreen(
 
     var activeCamera by remember { mutableStateOf<Camera?>(null) }
 
+    fun applyZoomImmediate(target: Float, revealSlider: Boolean = false) {
+        if (!target.isFinite()) return
+        val live = viewModel.hudState.value
+        val clamped = target.coerceIn(live.minZoomRatio, live.maxZoomRatio)
+        viewModel.setZoomRatio(clamped)
+        runCatching { activeCamera?.cameraControl?.setZoomRatio(clamped) }
+        if (revealSlider) {
+            showZoomSlider = true
+            zoomSliderInteractionTick += 1
+        }
+    }
+
+    fun triggerCameraFlip() {
+        if (hudState.isRecordingVideo) {
+            viewModel.setStatusMessage("Stop video recording before switching camera")
+            return
+        }
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        flipIconRotationTarget += 180f
+        viewModel.toggleLensFacing()
+    }
+
+    LaunchedEffect(showZoomSlider, isPinchingZoom, zoomSliderInteractionTick) {
+        if (showZoomSlider && !isPinchingZoom) {
+            delay(2800)
+            showZoomSlider = false
+        }
+    }
+
+    // Observe hardware zoom bounds continuously so 0.5x/0.6x ultrawide & high telephoto ranges update immediately
+    DisposableEffect(activeCamera, lifecycleOwner) {
+        val cam = activeCamera
+        val zoomLiveData = cam?.cameraInfo?.zoomState
+        val observer = Observer<ZoomState> { zState ->
+            viewModel.updateZoomBounds(zState.minZoomRatio, zState.maxZoomRatio)
+        }
+        zoomLiveData?.observe(lifecycleOwner, observer)
+        onDispose {
+            zoomLiveData?.removeObserver(observer)
+        }
+    }
+
     DisposableEffect(lifecycleOwner, hasLocationPermission) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -613,6 +680,10 @@ fun CameraScreen(
                 viewModel.onPermissionsUpdated(hasLocationPermission)
                 if (hasCameraPermission && (!prevCamGranted || activeCamera == null)) {
                     cameraRetryTrigger += 1
+                } else {
+                    // Re-apply locked zoom ratio so returning from Share Sheet / Gallery never resets framing
+                    val desiredZoom = viewModel.hudState.value.zoomRatio
+                    runCatching { activeCamera?.cameraControl?.setZoomRatio(desiredZoom) }
                 }
             } else if (event == Lifecycle.Event.ON_PAUSE) {
                 if (autoCaptureJob?.isActive == true) {
@@ -795,8 +866,10 @@ fun CameraScreen(
         runCatching { boundVideoCapture?.targetRotation = deviceOrientation.surfaceRotation }
     }
 
-    LaunchedEffect(hudState.zoomRatio, activeCamera) {
-        runCatching { activeCamera?.cameraControl?.setZoomRatio(hudState.zoomRatio) }
+    LaunchedEffect(activeCamera) {
+        val cam = activeCamera ?: return@LaunchedEffect
+        val live = viewModel.hudState.value
+        runCatching { cam.cameraControl.setZoomRatio(live.zoomRatio.coerceIn(live.minZoomRatio, live.maxZoomRatio)) }
     }
 
     // Collect post-capture Auto-Share / Email / Share Mode actions
@@ -819,11 +892,26 @@ fun CameraScreen(
             runCatching { shutterSound?.play(MediaActionSound.SHUTTER_CLICK) }
         }
         val targetCapture = boundImageCapture ?: imageCapture
+        val zoomBeforeCapture = viewModel.hudState.value.zoomRatio
+        val capturedPreviewRatio = if (previewFrameWidthPx > 0 && previewFrameHeightPx > 0) {
+            previewFrameWidthPx.toFloat() / previewFrameHeightPx.toFloat()
+        } else {
+            null
+        }
+        val mainExecutor = ContextCompat.getMainExecutor(context)
+        fun restoreLockedZoomAfterCapture() {
+            mainExecutor.execute {
+                val currentHud = viewModel.hudState.value
+                val targetZoom = zoomBeforeCapture.coerceIn(currentHud.minZoomRatio, currentHud.maxZoomRatio)
+                runCatching { activeCamera?.cameraControl?.setZoomRatio(targetZoom) }
+            }
+        }
         runCatching {
             targetCapture.takePicture(
                 cameraExecutor,
                 object : ImageCapture.OnImageCapturedCallback() {
                     override fun onCaptureSuccess(image: ImageProxy) {
+                        restoreLockedZoomAfterCapture()
                         val bytes = try {
                             val plane = image.planes.firstOrNull()
                             if (plane != null) {
@@ -846,11 +934,13 @@ fun CameraScreen(
                             jpegBytes = bytes,
                             isFrontCamera = front,
                             deviceOrientationDegrees = effectiveStampOrientationDegrees,
-                            triggerShareImmediately = shareNow
+                            triggerShareImmediately = shareNow,
+                            previewAspectRatio = capturedPreviewRatio
                         )
                     }
 
                     override fun onError(exception: ImageCaptureException) {
+                        restoreLockedZoomAfterCapture()
                         Log.e("CameraScreen", "ImageCapture error: ${exception.imageCaptureError}", exception)
                         viewModel.setStatusMessage(exception.message ?: "Capture failed")
                     }
@@ -1203,7 +1293,7 @@ fun CameraScreen(
                     testTag = "camera_tools_drawer_toggle"
                 )
 
-                // 2. Center Grouped Glass Capsule: Flash | Auto Capture | Google Map | Switch Lens
+                // 2. Center Grouped Glass Capsule: Flash | Auto Capture | Map | File Name
                 ModernFloatingCapsule(
                     horizontalPadding = metrics.topCapsuleHPadding,
                     verticalPadding = metrics.topCapsuleVPadding,
@@ -1275,20 +1365,18 @@ fun CameraScreen(
                     )
 
                     ModernGlassCircleButton(
-                        icon = Icons.Rounded.FlipCameraAndroid,
-                        contentDescription = stringResource(R.string.switch_camera),
-                        active = hudState.lensFacing == CameraSelector.LENS_FACING_FRONT,
+                        icon = Icons.Rounded.DriveFileRenameOutline,
+                        contentDescription = stringResource(R.string.camera_file_name),
+                        active = stampConfig.customFileNameEnabled,
                         touchSize = metrics.topTouchSize,
                         buttonSize = metrics.topButtonSize,
                         iconSize = metrics.topIconSize,
                         standaloneGlass = false,
                         onClick = {
-                            if (!hudState.isRecordingVideo) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.toggleLensFacing()
-                            }
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenFileName()
                         },
-                        testTag = "switch_camera_button"
+                        testTag = "camera_file_name_top_button"
                     )
                 }
 
@@ -1552,6 +1640,30 @@ fun CameraScreen(
 
                         provider.unbindAll()
 
+                        fun bindWithOptionalViewPort(
+                            targetSelector: CameraSelector,
+                            vararg useCases: UseCase
+                        ): Camera? {
+                            val vp = if (previewView.width > 0 && previewView.height > 0) {
+                                runCatching { previewView.viewPort }.getOrNull()
+                            } else {
+                                null
+                            }
+                            if (vp != null) {
+                                val grouped = runCatching {
+                                    val group = UseCaseGroup.Builder()
+                                        .setViewPort(vp)
+                                        .apply { useCases.forEach { addUseCase(it) } }
+                                        .build()
+                                    provider.bindToLifecycle(lifecycleOwner, targetSelector, group)
+                                }.onFailure { err ->
+                                    Log.w("CameraScreen", "UseCaseGroup ViewPort bind failed; falling back to plain bind", err)
+                                }.getOrNull()
+                                if (grouped != null) return grouped
+                            }
+                            return provider.bindToLifecycle(lifecycleOwner, targetSelector, *useCases)
+                        }
+
                         var finalCam: Camera? = null
                         var finalImageCapture: ImageCapture = imageCapture
 
@@ -1560,12 +1672,7 @@ fun CameraScreen(
                             if (effectiveVideoCapture != null) {
                                 finalCam = runCatching {
                                     isVideoBoundWithCamera = true
-                                    provider.bindToLifecycle(
-                                        lifecycleOwner,
-                                        selector,
-                                        preview,
-                                        effectiveVideoCapture
-                                    )
+                                    bindWithOptionalViewPort(selector, preview, effectiveVideoCapture)
                                 }.onFailure { err ->
                                     Log.w("CameraScreen", "Video bind failed; falling back to photo", err)
                                 }.getOrNull()
@@ -1574,12 +1681,7 @@ fun CameraScreen(
                                 isVideoBoundWithCamera = false
                                 finalCam = runCatching {
                                     provider.unbindAll()
-                                    provider.bindToLifecycle(
-                                        lifecycleOwner,
-                                        selector,
-                                        preview,
-                                        imageCapture
-                                    )
+                                    bindWithOptionalViewPort(selector, preview, imageCapture)
                                 }.getOrNull()
                             }
                         } else if (stampConfig.qrDetectionEnabled) {
@@ -1615,13 +1717,7 @@ fun CameraScreen(
                             }
                             isVideoBoundWithCamera = false
                             finalCam = runCatching {
-                                provider.bindToLifecycle(
-                                    lifecycleOwner,
-                                    selector,
-                                    preview,
-                                    imageCapture,
-                                    imageAnalysis
-                                )
+                                bindWithOptionalViewPort(selector, preview, imageCapture, imageAnalysis)
                             }.onFailure { err ->
                                 Log.w("CameraScreen", "QR analysis bind failed; dropping analyzer", err)
                             }.getOrNull()
@@ -1630,24 +1726,14 @@ fun CameraScreen(
                                 imageAnalysis.clearAnalyzer()
                                 finalCam = runCatching {
                                     provider.unbindAll()
-                                    provider.bindToLifecycle(
-                                        lifecycleOwner,
-                                        selector,
-                                        preview,
-                                        imageCapture
-                                    )
+                                    bindWithOptionalViewPort(selector, preview, imageCapture)
                                 }.getOrNull()
                             }
                         } else {
                             imageAnalysis.clearAnalyzer()
                             isVideoBoundWithCamera = false
                             finalCam = runCatching {
-                                provider.bindToLifecycle(
-                                    lifecycleOwner,
-                                    selector,
-                                    preview,
-                                    imageCapture
-                                )
+                                bindWithOptionalViewPort(selector, preview, imageCapture)
                             }.onFailure { err ->
                                 Log.w("CameraScreen", "Primary camera bind failed; trying legacy fallback", err)
                             }.getOrNull()
@@ -1678,9 +1764,13 @@ fun CameraScreen(
                             boundImageCapture = finalImageCapture
                             cameraErrorMessage = null
                             runCatching {
-                                finalCam.cameraInfo.zoomState.value?.let { zState ->
+                                val zState = finalCam.cameraInfo.zoomState.value
+                                if (zState != null) {
                                     viewModel.updateZoomBounds(zState.minZoomRatio, zState.maxZoomRatio)
                                 }
+                                val live = viewModel.hudState.value
+                                val restored = live.zoomRatio.coerceIn(live.minZoomRatio, live.maxZoomRatio)
+                                finalCam.cameraControl.setZoomRatio(restored)
                             }
                         }
                     }.onFailure { err ->
@@ -1692,83 +1782,113 @@ fun CameraScreen(
                 }, ContextCompat.getMainExecutor(context))
             }
 
-            val scaleDetector = remember(previewView) {
-                ScaleGestureDetector(
-                    context,
-                    object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                        override fun onScale(detector: ScaleGestureDetector): Boolean {
-                            val currentZoom = viewModel.hudState.value.zoomRatio
-                            viewModel.setZoomRatio(currentZoom * detector.scaleFactor)
-                            return true
-                        }
-                    }
-                )
-            }
-
             AndroidView(
                 factory = {
-                    previewView.apply {
-                        setOnTouchListener { v, event ->
-                            scaleDetector.onTouchEvent(event)
-                            if (event.pointerCount == 1 && !scaleDetector.isInProgress && event.action == MotionEvent.ACTION_UP) {
-                                when (stampConfig.screenTapAction) {
-                                    ScreenTapAction.CAPTURE -> {
-                                        triggerPrimaryShutter()
+                    livePreviewView = previewView
+                    previewView
+                },
+                update = { view ->
+                    livePreviewView = view
+                },
+                modifier = previewModifier.onSizeChanged { size ->
+                    if (size.width > 0 && size.height > 0) {
+                        previewFrameWidthPx = size.width
+                        previewFrameHeightPx = size.height
+                    }
+                }
+            )
+        }
+    }
+
+    val currentTapAction by rememberUpdatedState(stampConfig.screenTapAction)
+    val viewfinderGestureModifier = Modifier.pointerInput(hasCameraPermission, activeCamera) {
+        if (!hasCameraPermission) return@pointerInput
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var wasMultiTouch = false
+            var movedSignificantly = false
+            val downPos = down.position
+            var lastSinglePos = downPos
+            val touchSlopPx = viewConfiguration.touchSlop
+
+            while (true) {
+                val event = awaitPointerEvent()
+                val pressedChanges = event.changes.filter { it.pressed }
+                if (pressedChanges.isEmpty()) break
+
+                if (pressedChanges.size >= 2) {
+                    wasMultiTouch = true
+                    isPinchingZoom = true
+                    val zoomFactor = event.calculateZoom()
+                    if (zoomFactor.isFinite() && abs(zoomFactor - 1f) > 0.002f) {
+                        val currentZoom = viewModel.hudState.value.zoomRatio
+                        applyZoomImmediate(currentZoom * zoomFactor, revealSlider = true)
+                    }
+                    event.changes.forEach { it.consume() }
+                } else {
+                    val only = pressedChanges.first()
+                    lastSinglePos = only.position
+                    if ((only.position - downPos).getDistance() > touchSlopPx) {
+                        movedSignificantly = true
+                    }
+                }
+            }
+
+            if (isPinchingZoom) {
+                isPinchingZoom = false
+                zoomSliderInteractionTick += 1
+            }
+
+            if (!wasMultiTouch && !movedSignificantly) {
+                when (currentTapAction) {
+                    ScreenTapAction.CAPTURE -> triggerPrimaryShutter()
+                    ScreenTapAction.FOCUS -> {
+                        val pv = livePreviewView
+                        if (pv != null && pv.width > 0 && pv.height > 0) {
+                            focusSequence += 1
+                            val seq = focusSequence
+                            focusReticle = FocusReticleState(
+                                point = lastSinglePos,
+                                isFocused = null,
+                                sequenceId = seq
+                            )
+                            val point = pv.meteringPointFactory.createPoint(lastSinglePos.x, lastSinglePos.y)
+                            val action = FocusMeteringAction.Builder(
+                                point,
+                                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+                            )
+                                .setAutoCancelDuration(4, TimeUnit.SECONDS)
+                                .build()
+                            val future = activeCamera?.cameraControl?.startFocusAndMetering(action)
+                            future?.addListener(
+                                {
+                                    val focused = runCatching { future.get().isFocusSuccessful }
+                                        .getOrDefault(true)
+                                    if (focusReticle?.sequenceId == seq) {
+                                        focusReticle = focusReticle?.copy(isFocused = focused)
                                     }
-
-                                    ScreenTapAction.FOCUS -> {
-                                        val tapOffset = Offset(event.x, event.y)
-                                        focusSequence += 1
-                                        val seq = focusSequence
-                                        focusReticle = FocusReticleState(
-                                            point = tapOffset,
-                                            isFocused = null,
-                                            sequenceId = seq
-                                        )
-                                        val factory = meteringPointFactory
-                                        val point = factory.createPoint(event.x, event.y)
-                                        val action = FocusMeteringAction.Builder(
-                                            point,
-                                            FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
-                                        )
-                                            .setAutoCancelDuration(4, TimeUnit.SECONDS)
-                                            .build()
-
-                                        val future = activeCamera?.cameraControl?.startFocusAndMetering(action)
-                                        future?.addListener(
-                                            {
-                                                val focused = runCatching { future.get().isFocusSuccessful }
-                                                    .getOrDefault(true)
-                                                if (focusReticle?.sequenceId == seq) {
-                                                    focusReticle = focusReticle?.copy(isFocused = focused)
-                                                }
-                                            },
-                                            ContextCompat.getMainExecutor(context)
-                                        )
-                                    }
-
-                                    ScreenTapAction.OFF -> Unit
-                                }
-                                v.performClick()
-                            }
-                            true
+                                },
+                                ContextCompat.getMainExecutor(context)
+                            )
                         }
                     }
-                },
-                modifier = previewModifier
-            )
+                    ScreenTapAction.OFF -> Unit
+                }
+            }
         }
     }
 
     val zoomOptions = remember(hudState.minZoomRatio, hudState.maxZoomRatio) {
         buildList {
             if (hudState.minZoomRatio < 0.95f) {
-                val wideStep = kotlin.math.round(hudState.minZoomRatio * 10f) / 10f
-                add(wideStep.coerceAtLeast(hudState.minZoomRatio))
+                val wideStep = (kotlin.math.round(hudState.minZoomRatio * 10f) / 10f)
+                    .coerceAtLeast(hudState.minZoomRatio)
+                add(wideStep)
             }
             add(1f)
             if (hudState.maxZoomRatio >= 2f) add(2f)
-            if (hudState.minZoomRatio >= 0.95f && hudState.maxZoomRatio >= 3f) add(3f)
+            if (hudState.maxZoomRatio >= 3f && size < 4) add(3f)
+            if (hudState.maxZoomRatio >= 5f && size < 4) add(5f)
         }
     }
 
@@ -2056,18 +2176,64 @@ fun CameraScreen(
                             StampPosition.BOTTOM_RIGHT -> Alignment.BottomEnd
                             StampPosition.BOTTOM_CENTER -> Alignment.BottomCenter
                         }
-                        Box(modifier = Modifier.align(stampAlign)) {
-                            StampPreviewCard(
-                                telemetry = telemetry,
-                                config = stampConfig,
-                                miniMapBitmap = miniMapBitmap,
-                                isFrontCamera = isFrontCam,
-                                onMiniMapClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onOpenImageOnMap()
-                                },
-                                onClick = { viewModel.cycleStampTemplate() }
-                            )
+                        val stampHorizontalAlign = when (stampConfig.stampPosition) {
+                            StampPosition.TOP_LEFT, StampPosition.BOTTOM_LEFT -> Alignment.Start
+                            StampPosition.TOP_CENTER, StampPosition.BOTTOM_CENTER -> Alignment.CenterHorizontally
+                            StampPosition.TOP_RIGHT, StampPosition.BOTTOM_RIGHT -> Alignment.End
+                        }
+                        val isStampHidden = hudState.isStampOverlayHidden
+                        val hiddenHintText = stringResource(R.string.camera_template_hidden_hint)
+                        val toggleStampOverlay = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val willHide = !hudState.isStampOverlayHidden
+                            viewModel.toggleStampOverlayHidden()
+                            if (willHide) {
+                                viewModel.setStatusMessage(hiddenHintText)
+                            }
+                        }
+
+                        Column(
+                            horizontalAlignment = stampHorizontalAlign,
+                            modifier = Modifier.align(stampAlign)
+                        ) {
+                            if (!isTopStamp) {
+                                StampOverlayToggleArrow(
+                                    isHidden = isStampHidden,
+                                    isTopStamp = false,
+                                    onClick = toggleStampOverlay
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = !isStampHidden,
+                                enter = expandVertically(
+                                    expandFrom = if (isTopStamp) Alignment.Top else Alignment.Bottom
+                                ) + fadeIn(),
+                                exit = shrinkVertically(
+                                    shrinkTowards = if (isTopStamp) Alignment.Top else Alignment.Bottom
+                                ) + fadeOut()
+                            ) {
+                                StampPreviewCard(
+                                    telemetry = telemetry,
+                                    config = stampConfig,
+                                    miniMapBitmap = miniMapBitmap,
+                                    isFrontCamera = isFrontCam,
+                                    onMiniMapClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onOpenImageOnMap()
+                                    },
+                                    onClick = { viewModel.cycleStampTemplate() },
+                                    modifier = Modifier.testTag("camera_stamp_preview_card")
+                                )
+                            }
+
+                            if (isTopStamp) {
+                                StampOverlayToggleArrow(
+                                    isHidden = isStampHidden,
+                                    isTopStamp = true,
+                                    onClick = toggleStampOverlay
+                                )
+                            }
                         }
                     }
 
@@ -2131,6 +2297,93 @@ fun CameraScreen(
                             }
                         }
 
+                        // Live magnification readout badge while actively pinching
+                        AnimatedVisibility(
+                            visible = isPinchingZoom,
+                            enter = fadeIn(),
+                            exit = fadeOut()
+                        ) {
+                            Surface(
+                                color = Color(0xCC0D131C),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .border(1.dp, ShutterGold.copy(alpha = 0.7f), CircleShape)
+                                    .testTag("camera_pinch_zoom_badge")
+                            ) {
+                                Text(
+                                    text = String.format(Locale.US, "%.1fx", hudState.zoomRatio),
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = ShutterGold,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+
+                        // Compact One-Handed Zoom Slider (revealed on pinch or tapping active zoom preset)
+                        AnimatedVisibility(
+                            visible = showZoomSlider && hudState.maxZoomRatio > hudState.minZoomRatio + 0.05f,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            ModernFloatingCapsule(
+                                containerColor = Color(0xCC0E141D),
+                                borderColor = Color.White.copy(alpha = 0.18f),
+                                horizontalPadding = 6.dp,
+                                verticalPadding = 2.dp,
+                                itemSpacing = 4.dp,
+                                modifier = Modifier
+                                    .widthIn(max = 320.dp)
+                                    .fillMaxWidth(0.9f)
+                                    .testTag("camera_zoom_slider_bar")
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        val step = if (hudState.zoomRatio <= 2f) 0.2f else 0.5f
+                                        applyZoomImmediate(hudState.zoomRatio - step, revealSlider = true)
+                                    },
+                                    modifier = Modifier.testTag("camera_zoom_out_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Remove,
+                                        contentDescription = "Zoom out",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Slider(
+                                    value = hudState.zoomRatio.coerceIn(hudState.minZoomRatio, hudState.maxZoomRatio),
+                                    onValueChange = { next ->
+                                        applyZoomImmediate(next, revealSlider = true)
+                                    },
+                                    valueRange = hudState.minZoomRatio..hudState.maxZoomRatio,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = ShutterGold,
+                                        activeTrackColor = ShutterGold,
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.28f)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("camera_zoom_slider")
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val step = if (hudState.zoomRatio < 2f) 0.2f else 0.5f
+                                        applyZoomImmediate(hudState.zoomRatio + step, revealSlider = true)
+                                    },
+                                    modifier = Modifier.testTag("camera_zoom_in_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = "Zoom in",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+
                         // Floating Zoom + Quick Pro Toggle Strip (scrollable on narrow screens so buttons never collide)
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -2140,7 +2393,15 @@ fun CameraScreen(
                             ZoomSelectorPill(
                                 zoomOptions = zoomOptions,
                                 currentZoom = hudState.zoomRatio,
-                                onSelectZoom = { viewModel.setZoomRatio(it) },
+                                onSelectZoom = { chosen ->
+                                    val tappedAlreadySelected = abs(hudState.zoomRatio - chosen) < 0.2f
+                                    if (tappedAlreadySelected && hudState.maxZoomRatio > hudState.minZoomRatio + 0.05f) {
+                                        showZoomSlider = !showZoomSlider
+                                        zoomSliderInteractionTick += 1
+                                    } else {
+                                        applyZoomImmediate(chosen, revealSlider = false)
+                                    }
+                                },
                                 itemMinWidth = metrics.zoomItemMinWidth,
                                 itemMinHeight = metrics.zoomItemMinHeight,
                                 circleSize = metrics.zoomCircleSize,
@@ -2174,7 +2435,7 @@ fun CameraScreen(
                             if (hudState.lensFacing == CameraSelector.LENS_FACING_BACK) {
                                 ModernMiniTogglePill(
                                     icon = Icons.Rounded.FlashlightOn,
-                                    label = if (isTorchEnabled) "ON" else "Torch",
+                                    label = if (isTorchEnabled) "Torch ON" else "Torch",
                                     active = isTorchEnabled,
                                     horizontalPadding = metrics.miniPillHPadding,
                                     verticalPadding = metrics.miniPillVPadding,
@@ -2192,7 +2453,7 @@ fun CameraScreen(
                             if (hudState.captureMode != CameraCaptureMode.VIDEO && !hudState.isRecordingVideo) {
                                 ModernMiniTogglePill(
                                     icon = Icons.Rounded.BurstMode,
-                                    label = if (isBurstMode) "3x" else "Burst",
+                                    label = if (isBurstMode) "3x Burst" else "Burst",
                                     active = isBurstMode,
                                     horizontalPadding = metrics.miniPillHPadding,
                                     verticalPadding = metrics.miniPillVPadding,
@@ -2392,7 +2653,7 @@ fun CameraScreen(
                 }
             }
 
-            // Responsive 5-Item Bottom Action Row: Collection | Locations | Dual-Ring Shutter | File Name | Template
+            // Responsive 5-Item Bottom Action Row: Gallery | Locations | Dual-Ring Shutter | Switch Camera | Template
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2401,7 +2662,7 @@ fun CameraScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                // 1. Collection (circular glass photo pod -> Gallery)
+                // 1. Gallery (circular glass photo pod -> Gallery)
                 val thumbInteraction = remember { MutableInteractionSource() }
                 val thumbPressed by thumbInteraction.collectIsPressedAsState()
                 val thumbScale by animateFloatAsState(
@@ -2467,10 +2728,14 @@ fun CameraScreen(
                         text = stringResource(R.string.camera_collection),
                         color = Color.White.copy(alpha = 0.90f),
                         fontSize = metrics.podLabelFontSize,
+                        lineHeight = (metrics.podLabelFontSize.value + 1.5f).sp,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        textAlign = TextAlign.Center,
+                        minLines = 2,
+                        maxLines = 2,
+                        softWrap = true,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
 
@@ -2516,22 +2781,22 @@ fun CameraScreen(
                     }
                 )
 
-                // 4. File Name (circular glass pod)
+                // 4. Camera Switch (Switch Rear/Front with smooth 180° spin)
                 ModernDeckPodButton(
-                    icon = Icons.Rounded.DriveFileRenameOutline,
-                    label = stringResource(R.string.camera_file_name),
-                    active = stampConfig.customFileNameEnabled,
+                    icon = Icons.Rounded.FlipCameraAndroid,
+                    label = stringResource(R.string.camera_flip),
+                    contentDescription = stringResource(R.string.switch_camera),
+                    active = hudState.lensFacing == CameraSelector.LENS_FACING_FRONT,
+                    activeColor = ShutterGold,
                     podCircleSize = metrics.podCircleSize,
                     iconSize = metrics.podIconSize,
                     labelFontSize = metrics.podLabelFontSize,
                     podSpacing = metrics.podSpacing,
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onOpenFileName()
-                    },
+                    iconRotationDegrees = flipIconRotation,
+                    onClick = { triggerCameraFlip() },
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("camera_edit_note_btn")
+                        .testTag("switch_camera_button")
                 )
 
                 // 5. Template (tap to open picker, long-press to quick-cycle layout)
@@ -2587,7 +2852,11 @@ fun CameraScreen(
         }
 
         if (isFullScreenCamera) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(viewfinderGestureModifier)
+            ) {
                 livePreviewContent(Modifier.fillMaxSize())
                 viewfinderOverlays(true, metrics, topToolbarHeightDp, bottomDeckHeightDp)
             }
@@ -2637,7 +2906,9 @@ fun CameraScreen(
                         )
                     } else {
                         BoxWithConstraints(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(viewfinderGestureModifier),
                             contentAlignment = Alignment.Center
                         ) {
                             val containerRatio = if (maxHeight > 0.dp) maxWidth / maxHeight else 0.75f
@@ -2783,6 +3054,70 @@ fun CameraScreen(
 }
 
 @Composable
+private fun StampOverlayToggleArrow(
+    isHidden: Boolean,
+    isTopStamp: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val arrowIcon = when {
+        isTopStamp && isHidden -> Icons.Rounded.KeyboardArrowDown
+        isTopStamp -> Icons.Rounded.KeyboardArrowUp
+        isHidden -> Icons.Rounded.KeyboardArrowUp
+        else -> Icons.Rounded.KeyboardArrowDown
+    }
+    val actionDesc = stringResource(
+        if (isHidden) R.string.camera_show_template else R.string.camera_hide_template
+    )
+    val templateLabel = stringResource(R.string.camera_template)
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag("camera_toggle_stamp_visibility_button")
+    ) {
+        Surface(
+            color = if (isHidden) Color(0xCC0D141F) else Color(0x9E0D141F),
+            shape = CircleShape,
+            modifier = Modifier.border(
+                width = 0.9.dp,
+                color = if (isHidden) ShutterGold.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.28f),
+                shape = CircleShape
+            )
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.padding(
+                    horizontal = if (isHidden) 10.dp else 9.dp,
+                    vertical = 3.dp
+                )
+            ) {
+                Icon(
+                    imageVector = arrowIcon,
+                    contentDescription = actionDesc,
+                    tint = if (isHidden) ShutterGold else Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier.size(16.dp)
+                )
+                if (isHidden) {
+                    Text(
+                        text = templateLabel,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ShutterGold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ZoomSelectorPill(
     zoomOptions: List<Float>,
     currentZoom: Float,
@@ -2800,12 +3135,19 @@ private fun ZoomSelectorPill(
         itemSpacing = 1.dp,
         modifier = Modifier.testTag("camera_zoom_selector_pill")
     ) {
-        zoomOptions.forEach { zoomVal ->
-            val selected = abs(currentZoom - zoomVal) < 0.2f
-            val label = when {
-                zoomVal < 1f -> String.format(Locale.US, "%.1f", zoomVal)
-                zoomVal == 1f -> "1x"
-                else -> "${zoomVal.toInt()}x"
+        val closestIndex = remember(zoomOptions, currentZoom) {
+            zoomOptions.indices.minByOrNull { abs(currentZoom - zoomOptions[it]) } ?: 0
+        }
+        zoomOptions.forEachIndexed { idx, zoomVal ->
+            val selected = idx == closestIndex
+            val label = if (selected && abs(currentZoom - zoomVal) >= 0.08f) {
+                String.format(Locale.US, "%.1fx", currentZoom)
+            } else {
+                when {
+                    zoomVal < 1f -> String.format(Locale.US, "%.1f", zoomVal)
+                    zoomVal == 1f -> "1x"
+                    else -> "${zoomVal.toInt()}x"
+                }
             }
             Box(
                 contentAlignment = Alignment.Center,
@@ -2817,9 +3159,10 @@ private fun ZoomSelectorPill(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(circleSize)
+                        .defaultMinSize(minWidth = circleSize, minHeight = circleSize)
                         .clip(CircleShape)
                         .background(if (selected) ShutterGold else Color.Transparent)
+                        .padding(horizontal = if (label.length > 3) 4.dp else 0.dp)
                 ) {
                     Text(
                         text = label,

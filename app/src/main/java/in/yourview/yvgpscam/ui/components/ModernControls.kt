@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,9 +36,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -205,6 +208,7 @@ fun ModernDeckPodButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    contentDescription: String = label,
     active: Boolean = false,
     activeColor: Color = ShutterGold,
     podCircleSize: Dp = 46.dp,
@@ -212,6 +216,7 @@ fun ModernDeckPodButton(
     labelFontSize: TextUnit = 10.sp,
     podSpacing: Dp = 4.dp,
     fixedWidth: Dp? = null,
+    iconRotationDegrees: Float = 0f,
     onLongClick: (() -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -262,19 +267,31 @@ fun ModernDeckPodButton(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = label,
+                contentDescription = contentDescription,
                 tint = if (active) activeColor else Color.White,
-                modifier = Modifier.size(iconSize)
+                modifier = Modifier
+                    .size(iconSize)
+                    .then(
+                        if (iconRotationDegrees != 0f) {
+                            Modifier.graphicsLayer { rotationZ = iconRotationDegrees }
+                        } else {
+                            Modifier
+                        }
+                    )
             )
         }
         Text(
             text = label,
             color = if (active) activeColor else Color.White.copy(alpha = 0.90f),
             fontSize = labelFontSize,
+            lineHeight = (labelFontSize.value + 1.5f).sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
+            textAlign = TextAlign.Center,
+            minLines = 2,
+            maxLines = 2,
+            softWrap = true,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

@@ -91,7 +91,7 @@ class MainActivityLaunchTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("camera_quick_tools_drawer").assertIsDisplayed()
-        composeRule.onNodeWithText("Add Text").assertIsDisplayed()
+        composeRule.onNodeWithText("Add Note").assertIsDisplayed()
         composeRule.onNodeWithText("Stamp Photo").assertIsDisplayed()
         composeRule.onNodeWithText("Google Drive").assertIsDisplayed()
 
@@ -144,18 +144,19 @@ class MainActivityLaunchTest {
             "flash_toggle_button",
             "camera_auto_capture_toggle_button",
             "camera_image_on_map_button",
-            "switch_camera_button",
+            "camera_file_name_top_button",
             "camera_settings_button",
             "viewfinder_orientation_status",
             "camera_offline_sync_status_icon",
             "camera_gps_status_pill",
+            "camera_toggle_stamp_visibility_button",
             "camera_zoom_selector_pill",
             "camera_quick_torch_pill",
             "camera_quick_burst_pill",
             "camera_gallery_thumb_button",
             "camera_locations_button",
             "capture_shutter_button",
-            "camera_edit_note_btn",
+            "switch_camera_button",
             "camera_open_templates_btn"
         )
 
@@ -183,6 +184,16 @@ class MainActivityLaunchTest {
                 )
             }
         }
+
+        // Verify template hide/unhide arrow toggles overlay cleanly
+        composeRule.onNodeWithTag("camera_stamp_preview_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("camera_toggle_stamp_visibility_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(cameraViewModel.hudState.value.isStampOverlayHidden)
+        composeRule.onNodeWithTag("camera_toggle_stamp_visibility_button").performClick()
+        composeRule.waitForIdle()
+        assertFalse(cameraViewModel.hudState.value.isStampOverlayHidden)
+        composeRule.onNodeWithTag("camera_stamp_preview_card").assertIsDisplayed()
 
         // Verify primary buttons remain responsive & clickable
         composeRule.onNodeWithTag("camera_gallery_thumb_button").performClick()

@@ -460,7 +460,7 @@ fun PhotoDetailScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Share,
-                                contentDescription = "Share photo",
+                                contentDescription = if (currentPhoto.isVideo) "Share video" else "Share photo",
                                 tint = TelemetryEmerald
                             )
                         }
@@ -618,7 +618,7 @@ fun PhotoDetailScreen(
                     )
                     ModernGlassCircleButton(
                         icon = Icons.Rounded.Share,
-                        contentDescription = "Share photo",
+                        contentDescription = if (currentPhoto.isVideo) "Share video" else "Share photo",
                         inactiveIconTint = TelemetryEmerald,
                         standaloneGlass = false,
                         touchSize = actionTouch,
@@ -629,7 +629,7 @@ fun PhotoDetailScreen(
                     )
                     ModernGlassCircleButton(
                         icon = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Delete photo",
+                        contentDescription = if (currentPhoto.isVideo) "Delete video" else "Delete photo",
                         inactiveIconTint = MaterialTheme.colorScheme.error,
                         standaloneGlass = false,
                         touchSize = actionTouch,

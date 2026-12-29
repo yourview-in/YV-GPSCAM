@@ -70,13 +70,14 @@ class MediaStoreSaver(
         mirrorHorizontal: Boolean = false,
         isFrontCamera: Boolean = false,
         deviceOrientationDegrees: Int = 0,
-        targetAspectRatio: CameraAspectRatio = CameraAspectRatio.FULL
+        targetAspectRatio: CameraAspectRatio = CameraAspectRatio.FULL,
+        customCropAspectRatio: Float? = null
     ): Result<CapturedPhotoEntity> = withContext(Dispatchers.IO) {
         runCatching {
             val targetMaxDim = config.outputFileSizePreset.maxDimensionPx
             val decoded = decodeOrientedBitmap(jpegBytes, mirrorHorizontal, maxDimensionPx = targetMaxDim)
                 ?: throw IllegalStateException("Failed to decode captured photo")
-            val cropped = cropBitmapToAspectRatio(decoded, targetAspectRatio)
+            val cropped = cropBitmapToAspectRatio(decoded, targetAspectRatio, customCropAspectRatio)
             if (cropped !== decoded) decoded.recycle()
 
             val now = System.currentTimeMillis()
@@ -886,14 +887,21 @@ class MediaStoreSaver(
 
         fun cropBitmapToAspectRatio(
             source: Bitmap,
-            targetAspectRatio: CameraAspectRatio
+            targetAspectRatio: CameraAspectRatio,
+            customCropAspectRatio: Float? = null
         ): Bitmap {
             val w = source.width
             val h = source.height
-            if (w <= 0 || h <= 0 || targetAspectRatio == CameraAspectRatio.FULL) return source
+            if (w <= 0 || h <= 0) return source
             val isPortrait = h >= w
             val desiredRatio = when (targetAspectRatio) {
-                CameraAspectRatio.FULL -> return source
+                CameraAspectRatio.FULL -> {
+                    val custom = customCropAspectRatio ?: return source
+                    if (!custom.isFinite() || custom <= 0.2f || custom >= 5f) return source
+                    // Orient the custom viewport ratio to match the upright captured image orientation
+                    val normalizedLongOverShort = if (custom >= 1f) custom else 1f / custom
+                    if (isPortrait) 1f / normalizedLongOverShort else normalizedLongOverShort
+                }
                 CameraAspectRatio.RATIO_1_1 -> 1f
                 CameraAspectRatio.RATIO_4_3 -> if (isPortrait) 3f / 4f else 4f / 3f
                 CameraAspectRatio.RATIO_16_9 -> if (isPortrait) 9f / 16f else 16f / 9f

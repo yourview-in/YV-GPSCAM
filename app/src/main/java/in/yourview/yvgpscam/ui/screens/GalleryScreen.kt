@@ -230,7 +230,7 @@ fun GalleryScreen(
                                     )
                                     Spacer(Modifier.width(2.dp))
                                     Text(
-                                        text = "Back",
+                                        text = stringResource(R.string.action_cancel),
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp
                                     )
@@ -452,7 +452,7 @@ fun GalleryScreen(
                                 )
                                 ModernGlassCircleButton(
                                     icon = Icons.Rounded.CloudUpload,
-                                    contentDescription = "Cloud Backup",
+                                    contentDescription = "Google Drive Backup",
                                     inactiveIconTint = ShutterGold,
                                     standaloneGlass = false,
                                     touchSize = actionTouch,

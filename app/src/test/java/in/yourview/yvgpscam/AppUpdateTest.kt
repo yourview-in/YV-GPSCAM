@@ -69,9 +69,10 @@ class AppUpdateTest {
         assertEquals(42, ciState!!.availableVersionCode)
         assertEquals("1.1.42", ciState.availableVersionLabel)
         assertEquals("Fix CI build model & auto relaunch", ciState.releaseNotes)
-        assertEquals("https://github.com/yourview/yvgpscam/releases/download/v1.1.42/yvgpscam.apk", ciState.storeUrl)
+        assertNull("GitHub/APK URLs must never be pushed to users", ciState.storeUrl)
+        assertFalse("Updates must never be forced", ciState.isImmediateRequired)
 
-        // 2. GitHub Releases API response with assets[].browser_download_url
+        // 2. GitHub Releases API response strips external APK/GitHub URLs
         val ghReleaseApi = """
             {
               "tag_name": "v1.2.5",
@@ -90,7 +91,7 @@ class AppUpdateTest {
             forceShow = true
         )
         assertNotNull(ghState)
-        assertEquals("https://example.com/app-release.apk", ghState!!.storeUrl)
+        assertNull("External APK URLs must be stripped", ghState!!.storeUrl)
 
         // 3. VersionName-only bump at same versionCode still triggers update prompt
         val nameBumpOnly = """
@@ -240,43 +241,47 @@ class AppUpdateTest {
     }
 
     @Test
-    fun `manifest updates default to mandatory and cannot be dismissed or cleared on cancel`() {
+    fun `manifest updates are always optional and respect Later dismissal and cancel`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val coordinator = AppUpdateCoordinator(context)
 
-        val mandatoryManifest = """
+        val playManifest = """
             {
               "versionCode": 9999,
               "versionName": "9.9.9",
-              "releaseNotes": "Critical update"
+              "storeUrl": "https://play.google.com/store/apps/details?id=in.yourview.yvgpscam",
+              "releaseNotes": "Play Store update",
+              "mandatory": true
             }
         """.trimIndent()
         val state = coordinator.evaluateManifestJson(
-            manifestJson = mandatoryManifest,
+            manifestJson = playManifest,
             currentVersionCode = 1002,
             currentVersionName = "1.1.1002",
             forceShow = false
         )
         assertNotNull(state)
-        assertTrue("Expected updates to default to mandatory", state!!.isImmediateRequired)
+        assertFalse("Updates must never be forced", state!!.isImmediateRequired)
+        assertEquals("https://play.google.com/store/apps/details?id=in.yourview.yvgpscam", state.storeUrl)
 
-        // Attempting to dismiss a mandatory update must keep it active
-        coordinator.dismissUpdateForNow()
-        assertNotNull(coordinator.updateState.value)
-
-        // Cancelling the Play flow must NOT clear mandatory update state
+        // Cancelling the Play flow respects the user's Later choice and clears the prompt
         coordinator.onUpdateFlowResult(android.app.Activity.RESULT_CANCELED)
-        val afterCancel = coordinator.updateState.value
-        assertNotNull(afterCancel)
-        assertTrue(afterCancel!!.isImmediateRequired)
-        assertFalse(afterCancel.isDownloading)
-        assertTrue(afterCancel.statusDetail.orEmpty().contains("required", ignoreCase = true))
+        assertNull(coordinator.updateState.value)
+
+        // Dismissed version does not re-nag automatically unless user checks manually
+        val recheck = coordinator.evaluateManifestJson(
+            manifestJson = playManifest,
+            currentVersionCode = 1002,
+            currentVersionName = "1.1.1002",
+            forceShow = false
+        )
+        assertNull(recheck)
 
         coordinator.dispose()
     }
 
     @Test
-    fun `AppUpdateDialog hides Later button and shows UPDATE REQUIRED badge when mandatory`() {
+    fun `AppUpdateDialog always shows Play Store badge and Later button`() {
         composeRule.setContent {
             YvGpsCamTheme {
                 AppUpdateDialog(
@@ -296,8 +301,8 @@ class AppUpdateTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("update_popup_dialog").assertIsDisplayed()
-        composeRule.onNodeWithText("UPDATE REQUIRED").assertIsDisplayed()
-        composeRule.onNodeWithText("Update Required").assertIsDisplayed()
-        composeRule.onNodeWithTag("update_popup_later_button").assertDoesNotExist()
+        composeRule.onNodeWithText("PLAY STORE UPDATE").assertIsDisplayed()
+        composeRule.onNodeWithText("Update YVGPSCAM").assertIsDisplayed()
+        composeRule.onNodeWithTag("update_popup_later_button").assertIsDisplayed()
     }
 }

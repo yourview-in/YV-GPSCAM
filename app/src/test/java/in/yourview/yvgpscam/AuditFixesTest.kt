@@ -1078,6 +1078,55 @@ class AuditFixesTest {
         }
     }
 
+    @Test
+    fun `FULL mode customCropAspectRatio matches viewfinder framing and per-lens zoom persists up to 20x`() {
+        val portraitSource = Bitmap.createBitmap(1500, 2000, Bitmap.Config.ARGB_8888) // 3:4 sensor output
+        val croppedPortrait = MediaStoreSaver.cropBitmapToAspectRatio(
+            source = portraitSource,
+            targetAspectRatio = CameraAspectRatio.FULL,
+            customCropAspectRatio = 0.5f // tall 2:1 (9:18) phone viewfinder
+        )
+        assertEquals(1000, croppedPortrait.width)
+        assertEquals(2000, croppedPortrait.height)
+        assertEquals(0.5f, croppedPortrait.width.toFloat() / croppedPortrait.height.toFloat(), 0.01f)
+        croppedPortrait.recycle()
+        portraitSource.recycle()
+
+        val landscapeSource = Bitmap.createBitmap(2000, 1500, Bitmap.Config.ARGB_8888) // 4:3 sensor output
+        val croppedLandscape = MediaStoreSaver.cropBitmapToAspectRatio(
+            source = landscapeSource,
+            targetAspectRatio = CameraAspectRatio.FULL,
+            customCropAspectRatio = 0.5f // same viewfinder ratio, oriented to match landscape JPEG
+        )
+        assertEquals(2000, croppedLandscape.width)
+        assertEquals(1000, croppedLandscape.height)
+        croppedLandscape.recycle()
+        landscapeSource.recycle()
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = AppDatabase.getInstance(context)
+        val offlineRepo = OfflineMapRepository(context, db.offlineRegionDao())
+        val vm = CameraViewModel(
+            locationManager = LocationTelemetryManager(context),
+            stampPrefs = StampPreferencesRepository(context),
+            photoRepository = PhotoRepository(context, db.capturedPhotoDao()),
+            miniMapRenderer = MiniMapTileRenderer(offlineRepo),
+            mediaStoreSaver = MediaStoreSaver(context, PhotoStampRenderer(context))
+        )
+        vm.updateZoomBounds(0.6f, 20f)
+        assertEquals(0.6f, vm.hudState.value.minZoomRatio, 0.01f)
+        assertEquals(20f, vm.hudState.value.maxZoomRatio, 0.01f)
+
+        vm.setZoomRatio(3.5f)
+        vm.toggleLensFacing() // -> front (starts at 1x)
+        assertEquals(1f, vm.hudState.value.zoomRatio, 0.01f)
+        vm.setZoomRatio(1.4f)
+        vm.toggleLensFacing() // -> back (restores 3.5x)
+        assertEquals(3.5f, vm.hudState.value.zoomRatio, 0.01f)
+        vm.toggleLensFacing() // -> front (restores 1.4x)
+        assertEquals(1.4f, vm.hudState.value.zoomRatio, 0.01f)
+    }
+
     private fun sampleTelemetry() = GpsTelemetry(
         latitude = 17.385044,
         longitude = 78.486671,

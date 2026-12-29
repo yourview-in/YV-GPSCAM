@@ -19,7 +19,11 @@
     <string name="camera_collection">గ్యాలరీ</string>
     <string name="camera_locations">ప్రదేశాలు</string>
     <string name="camera_file_name">ఫైల్ పేరు</string>
+    <string name="camera_flip">కెమెరా మార్చండి</string>
     <string name="camera_template">టెంప్లేట్</string>
+    <string name="camera_hide_template">టెంప్లేట్ దాచు</string>
+    <string name="camera_show_template">టెంప్లేట్ చూపు</string>
+    <string name="camera_template_hidden_hint">టెంప్లేట్ ప్రివ్యూ దాచబడింది — ఫోటోకు స్టాంప్ వస్తుంది</string>
     <string name="camera_tool_grid">గ్రిడ్</string>
     <string name="camera_tool_timer">టైమర్</string>
     <string name="camera_tool_full_view">పూర్తి వీక్షణ</string>
@@ -30,7 +34,7 @@
     <string name="camera_tool_mirror">మిర్రర్</string>
     <string name="camera_tool_voice">వాయిస్</string>
     <string name="camera_tool_offline">ఆఫ్‌లైన్</string>
-    <string name="camera_pill_add_text">టెక్స్ట్ జోడించండి</string>
+    <string name="camera_pill_add_text">నోట్ జోడించండి</string>
     <string name="camera_pill_note_added">నోట్ జోడించబడింది</string>
     <string name="camera_pill_stamp_photo">ఫోటో స్టాంప్</string>
     <string name="camera_pill_google_drive">Google డ్రైవ్</string>
