@@ -56,8 +56,14 @@ class ExampleRobolectricTest {
         )
         val dd = telemetry.formatCoordinates(CoordinateFormat.DECIMAL_DEGREES)
         val dms = telemetry.formatCoordinates(CoordinateFormat.DMS)
-        assertTrue(dd.contains("37.422094° N"))
-        assertTrue(dd.contains("122.084057° W"))
+        assertEquals("37.422094, -122.084057", dd)
+        assertEquals("37.422094", GpsTelemetry.formatSingleCoord(37.422094, true))
+        assertEquals("-122.084057", GpsTelemetry.formatSingleCoord(-122.084057, false))
+        assertEquals(
+            "17.485102, 78.390575",
+            GpsTelemetry(latitude = 17.485102, longitude = 78.390575).formatCoordinates(CoordinateFormat.DECIMAL_DEGREES)
+        )
+        assertEquals("0.000000", GpsTelemetry.formatSingleCoord(-0.0, true))
         assertTrue(dms.contains("37°25'"))
         assertEquals("NE", GpsTelemetry.azimuthToCardinal(45f))
     }

@@ -89,17 +89,13 @@ data class GpsTelemetry(
         }
 
     fun formatCoordinates(format: CoordinateFormat): String {
-        val lat = latitude?.takeIf { it.isFinite() } ?: return "Lat --.------°  Lon --.------°"
-        val lon = longitude?.takeIf { it.isFinite() } ?: return "Lat --.------°  Lon --.------°"
+        val lat = latitude?.takeIf { it.isFinite() } ?: return "Lat --.------  Lon --.------"
+        val lon = longitude?.takeIf { it.isFinite() } ?: return "Lat --.------  Lon --.------"
         return when (format) {
             CoordinateFormat.DECIMAL_DEGREES -> {
-                val latDir = if (lat >= 0) "N" else "S"
-                val lonDir = if (lon >= 0) "E" else "W"
-                String.format(
-                    Locale.US,
-                    "%.6f° %s,  %.6f° %s",
-                    abs(lat), latDir, abs(lon), lonDir
-                )
+                val safeLat = if (abs(lat) < 0.0000005) 0.0 else lat
+                val safeLon = if (abs(lon) < 0.0000005) 0.0 else lon
+                String.format(Locale.US, "%.6f, %.6f", safeLat, safeLon)
             }
             CoordinateFormat.DMS -> {
                 "${toDms(lat, true)}   ${toDms(lon, false)}"
@@ -198,13 +194,9 @@ data class GpsTelemetry(
         }
 
         fun formatSingleCoord(value: Double, isLat: Boolean): String {
-            if (!value.isFinite()) return "--.------°"
-            val dir = if (isLat) {
-                if (value >= 0) "N" else "S"
-            } else {
-                if (value >= 0) "E" else "W"
-            }
-            return String.format(Locale.US, "%.6f° %s", abs(value), dir)
+            if (!value.isFinite()) return "--.------"
+            val safe = if (abs(value) < 0.0000005) 0.0 else value
+            return String.format(Locale.US, "%.6f", safe)
         }
 
         fun toDms(decimal: Double, isLat: Boolean): String {
