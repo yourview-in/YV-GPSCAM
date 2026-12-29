@@ -87,6 +87,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,6 +119,7 @@ import `in`.yourview.yvgpscam.ui.theme.TelemetryEmerald
 import `in`.yourview.yvgpscam.ui.viewmodel.DateFilterPreset
 import `in`.yourview.yvgpscam.ui.viewmodel.GalleryViewMode
 import `in`.yourview.yvgpscam.ui.viewmodel.GalleryViewModel
+import `in`.yourview.yvgpscam.util.PhotoShareHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -137,6 +139,7 @@ fun GalleryScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val photos by galleryViewModel.photos.collectAsStateWithLifecycle()
     val stampConfig by galleryViewModel.stampConfig.collectAsStateWithLifecycle()
     val searchQuery by galleryViewModel.searchQuery.collectAsStateWithLifecycle()
@@ -289,7 +292,7 @@ fun GalleryScreen(
                                         enabled = selectedPhotoIds.isNotEmpty(),
                                         onClick = {
                                             val selectedPhotos = photos.filter { selectedPhotoIds.contains(it.id) }
-                                            shareMultiplePhotosViaAndroidSheet(context, selectedPhotos)
+                                            PhotoShareHelper.launchShareMultiple(context, scope, selectedPhotos)
                                         },
                                         modifier = Modifier
                                             .size(48.dp)
@@ -685,7 +688,7 @@ fun GalleryScreen(
                         mapStyle = stampConfig.mapStyle,
                         offlineOnlyMapMode = offlineOnlyMapMode,
                         onInspectPhoto = { photoId -> onPhotoClick(photoId) },
-                        onSharePhoto = { photo -> sharePhotoViaAndroidSheet(context, photo) },
+                        onSharePhoto = { photo -> PhotoShareHelper.launchShareSingle(context, scope, photo) },
                         modifier = Modifier.weight(1f)
                     )
                 } else if (viewMode == GalleryViewMode.LIST) {
@@ -701,7 +704,7 @@ fun GalleryScreen(
                                 isChecked = selectedPhotoIds.contains(photo.id),
                                 isSelected = (isSelectionMode && selectedPhotoIds.contains(photo.id)) ||
                                     (!isSelectionMode && isExpanded && selectedPhotoIdForSplit == photo.id),
-                                onShare = { sharePhotoViaAndroidSheet(context, photo) },
+                                onShare = { PhotoShareHelper.launchShareSingle(context, scope, photo) },
                                 onLongClick = { galleryViewModel.enterSelectionMode(photo.id) },
                                 onClick = {
                                     if (!isSelectionMode && isExpanded) {
@@ -1237,68 +1240,3 @@ private fun SelectionCheckBadge(
     }
 }
 
-private fun sharePhotoViaAndroidSheet(context: Context, photo: CapturedPhotoEntity) {
-    val coords = if (photo.latitude != null && photo.longitude != null) {
-        String.format(Locale.US, "%.6f, %.6f", photo.latitude, photo.longitude)
-    } else {
-        "GPS unavailable"
-    }
-    val locationLine = listOf(photo.addressLine, photo.cityState, photo.country)
-        .filter { it.isNotBlank() }
-        .joinToString(", ")
-    val caption = buildString {
-        append("Captured with YVGPSCAM\n")
-        append("Coordinates: $coords")
-        if (locationLine.isNotBlank()) append("\nLocation: $locationLine")
-        if (photo.customNote.isNotBlank()) append("\nNote: ${photo.customNote}")
-    }
-
-    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-        type = if (photo.isVideo) "video/mp4" else "image/jpeg"
-        putExtra(Intent.EXTRA_STREAM, Uri.parse(photo.mediaUri))
-        putExtra(Intent.EXTRA_TEXT, caption)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    runCatching {
-        context.startActivity(Intent.createChooser(shareIntent, "Share Geotagged Capture"))
-    }.onFailure {
-        Toast.makeText(context, "Unable to open share sheet", Toast.LENGTH_SHORT).show()
-    }
-}
-
-private fun shareMultiplePhotosViaAndroidSheet(
-    context: Context,
-    photos: List<CapturedPhotoEntity>
-) {
-    if (photos.isEmpty()) return
-    if (photos.size == 1) {
-        sharePhotoViaAndroidSheet(context, photos.first())
-        return
-    }
-    val uris = ArrayList<Uri>(photos.map { Uri.parse(it.mediaUri) })
-    val summary = buildString {
-        append("Shared ${photos.size} geotagged captures via YVGPSCAM\n")
-        photos.take(5).forEachIndexed { idx, p ->
-            val coords = if (p.latitude != null && p.longitude != null) {
-                String.format(Locale.US, "%.5f, %.5f", p.latitude, p.longitude)
-            } else {
-                "No GPS"
-            }
-            append("${idx + 1}. ${p.displayName} ($coords)\n")
-        }
-        if (photos.size > 5) append("...and ${photos.size - 5} more")
-    }
-
-    val allImages = photos.none { it.isVideo }
-    val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-        type = if (allImages) "image/jpeg" else "*/*"
-        putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-        putExtra(Intent.EXTRA_TEXT, summary.trim())
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    runCatching {
-        context.startActivity(Intent.createChooser(shareIntent, "Share ${photos.size} Geotagged Captures"))
-    }.onFailure {
-        Toast.makeText(context, "Unable to open share sheet", Toast.LENGTH_SHORT).show()
-    }
-}

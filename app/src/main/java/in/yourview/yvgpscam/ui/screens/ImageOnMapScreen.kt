@@ -78,6 +78,8 @@ import `in`.yourview.yvgpscam.ui.theme.ShutterGold
 import `in`.yourview.yvgpscam.ui.theme.TelemetryEmerald
 import `in`.yourview.yvgpscam.ui.viewmodel.CameraViewModel
 import `in`.yourview.yvgpscam.ui.viewmodel.GalleryViewModel
+import `in`.yourview.yvgpscam.util.PhotoShareHelper
+import androidx.compose.runtime.rememberCoroutineScope
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -94,6 +96,7 @@ fun ImageOnMapScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val photos by galleryViewModel.photos.collectAsStateWithLifecycle()
     val config by cameraViewModel.stampConfig.collectAsStateWithLifecycle()
     val liveGps by cameraViewModel.liveGpsTelemetry.collectAsStateWithLifecycle()
@@ -470,14 +473,13 @@ fun ImageOnMapScreen(
                         }
                     },
                     onShare = {
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = if (photo.isVideo) "video/mp4" else "image/jpeg"
-                            putExtra(Intent.EXTRA_STREAM, Uri.parse(photo.mediaUri))
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        runCatching {
-                            context.startActivity(Intent.createChooser(intent, "Share ${photo.displayName}"))
-                        }
+                        PhotoShareHelper.launchShareSingle(
+                            context = context,
+                            scope = scope,
+                            photo = photo,
+                            chooserTitle = "Share ${photo.displayName}",
+                            includeCaption = true
+                        )
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)

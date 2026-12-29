@@ -775,40 +775,20 @@ private fun copyQrToClipboard(context: Context, text: String) {
     Toast.makeText(context, "QR copied: $text", Toast.LENGTH_SHORT).show()
 }
 
-fun launchPostCaptureAction(
+suspend fun launchPostCaptureAction(
     context: Context,
     entity: CapturedPhotoEntity,
     emailRecipient: String,
     preferEmail: Boolean
 ) {
-    val uri = Uri.parse(entity.mediaUri)
-    val coords = if (entity.latitude != null && entity.longitude != null) {
-        String.format(Locale.US, "%.6f, %.6f", entity.latitude, entity.longitude)
-    } else {
-        "GPS unavailable"
-    }
-    val locationLine = listOf(entity.addressLine, entity.cityState, entity.country)
-        .filter { it.isNotBlank() }
-        .joinToString(", ")
-    val bodyText = buildString {
-        append("Captured with YVGPSCAM\n")
-        append("Coordinates: $coords")
-        if (locationLine.isNotBlank()) append("\nLocation: $locationLine")
-        if (entity.customNote.isNotBlank()) append("\nNote: ${entity.customNote}")
-    }
-
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = if (entity.isVideo) "video/mp4" else "image/jpeg"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_TEXT, bodyText)
-        if (preferEmail) {
-            putExtra(Intent.EXTRA_SUBJECT, "YVGPSCAM Field Capture: ${entity.displayName}")
-            if (emailRecipient.isNotBlank()) {
-                putExtra(Intent.EXTRA_EMAIL, arrayOf(emailRecipient))
-            }
-        }
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
+    val shareUri = `in`.yourview.yvgpscam.util.PhotoShareHelper.prepareShareableUri(context, entity)
+    val intent = `in`.yourview.yvgpscam.util.PhotoShareHelper.buildSingleShareIntent(
+        photo = entity,
+        shareUri = shareUri,
+        preferEmail = preferEmail,
+        emailRecipient = emailRecipient,
+        includeCaption = true
+    )
     val chooserTitle = if (preferEmail) "Email Captured Photo" else "Share Geotagged Photo"
     runCatching {
         context.startActivity(Intent.createChooser(intent, chooserTitle))

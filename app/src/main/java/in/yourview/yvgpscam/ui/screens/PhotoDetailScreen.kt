@@ -120,6 +120,7 @@ import `in`.yourview.yvgpscam.ui.theme.ObsidianBg
 import `in`.yourview.yvgpscam.ui.theme.ShutterGold
 import `in`.yourview.yvgpscam.ui.theme.TelemetryEmerald
 import `in`.yourview.yvgpscam.ui.viewmodel.GalleryViewModel
+import `in`.yourview.yvgpscam.util.PhotoShareHelper
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -264,30 +265,13 @@ fun PhotoDetailScreen(
     }
 
     val shareCurrentPhoto: () -> Unit = {
-        val coords = if (currentPhoto.latitude != null && currentPhoto.longitude != null) {
-            String.format(Locale.US, "%.6f, %.6f", currentPhoto.latitude, currentPhoto.longitude)
-        } else {
-            "GPS unavailable"
-        }
-        val locationLine = listOf(currentPhoto.addressLine, currentPhoto.cityState, currentPhoto.country)
-            .filter { it.isNotBlank() }
-            .joinToString(", ")
-        val caption = buildString {
-            append("Captured with YVGPSCAM\nCoordinates: $coords")
-            if (locationLine.isNotBlank()) append("\nLocation: $locationLine")
-            if (currentPhoto.customNote.isNotBlank()) append("\nNote: ${currentPhoto.customNote}")
-        }
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = if (currentPhoto.isVideo) "video/mp4" else "image/jpeg"
-            putExtra(Intent.EXTRA_STREAM, Uri.parse(currentPhoto.mediaUri))
-            putExtra(Intent.EXTRA_TEXT, caption)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        runCatching {
-            context.startActivity(Intent.createChooser(shareIntent, "Share Geotagged Capture"))
-        }.onFailure {
-            Toast.makeText(context, "No compatible share app found", Toast.LENGTH_SHORT).show()
-        }
+        PhotoShareHelper.launchShareSingle(
+            context = context,
+            scope = scope,
+            photo = currentPhoto,
+            chooserTitle = "Share Geotagged Capture",
+            errorMessage = "No compatible share app found"
+        )
     }
 
     fun openVideoExternally(photo: CapturedPhotoEntity) {
