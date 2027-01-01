@@ -240,11 +240,32 @@ class LocationTelemetryManager @JvmOverloads constructor(
         }
     }
 
+    private var hasFilteredTilt = false
+    private var filteredPitchDeg = 0f
+    private var filteredRollDeg = 0f
+    private var lastTiltEmitMs = 0L
+
+    private var hasFilteredAzimuth = false
+    private var filteredAzimuthDeg = 0f
+    private var lastCompassEmitMs = 0L
+
     private fun updateTilt(pitchDeg: Float, rollDeg: Float) {
         if (!pitchDeg.isFinite() || !rollDeg.isFinite()) return
+        if (!hasFilteredTilt) {
+            filteredPitchDeg = pitchDeg
+            filteredRollDeg = rollDeg
+            hasFilteredTilt = true
+        } else {
+            val alpha = 0.22f
+            filteredPitchDeg += (pitchDeg - filteredPitchDeg) * alpha
+            filteredRollDeg += (rollDeg - filteredRollDeg) * alpha
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastTiltEmitMs < 33L) return
         val (curPitch, curRoll) = _horizonTiltDegrees.value
-        if (abs(pitchDeg - curPitch) > 0.4f || abs(rollDeg - curRoll) > 0.4f) {
-            _horizonTiltDegrees.value = pitchDeg to rollDeg
+        if (abs(filteredPitchDeg - curPitch) > 0.35f || abs(filteredRollDeg - curRoll) > 0.35f) {
+            lastTiltEmitMs = now
+            _horizonTiltDegrees.value = filteredPitchDeg to filteredRollDeg
         }
     }
 
@@ -252,13 +273,26 @@ class LocationTelemetryManager @JvmOverloads constructor(
         if (!rawDegrees.isFinite()) return
         val normalized = ((rawDegrees % 360f) + 360f) % 360f
         if (!normalized.isFinite()) return
+        if (!hasFilteredAzimuth) {
+            filteredAzimuthDeg = normalized
+            hasFilteredAzimuth = true
+        } else {
+            // Shortest signed angular delta so 359° -> 1° interpolates smoothly across North
+            var delta = (normalized - filteredAzimuthDeg + 540f) % 360f - 180f
+            if (delta < -180f) delta += 360f
+            filteredAzimuthDeg = ((filteredAzimuthDeg + delta * 0.20f) % 360f + 360f) % 360f
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastCompassEmitMs < 45L) return
         val current = _telemetry.value.compassAzimuth
-        val diff = abs(normalized - current)
-        if (diff > 1.5f) {
+        var diff = abs(filteredAzimuthDeg - current)
+        if (diff > 180f) diff = 360f - diff
+        if (diff > 1.2f) {
+            lastCompassEmitMs = now
             _telemetry.update {
                 it.copy(
-                    compassAzimuth = normalized,
-                    compassCardinal = GpsTelemetry.azimuthToCardinal(normalized)
+                    compassAzimuth = filteredAzimuthDeg,
+                    compassCardinal = GpsTelemetry.azimuthToCardinal(filteredAzimuthDeg)
                 )
             }
         }

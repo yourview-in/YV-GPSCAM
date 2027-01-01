@@ -522,27 +522,42 @@ class AuditFixesTest {
             "ca-app-pub-3553150965996503/4912956760",
             `in`.yourview.yvgpscam.ads.AppAdManager.SKIPPABLE_FULLSCREEN_AD_UNIT_ID
         )
+        assertEquals(
+            "ca-app-pub-3553150965996503/7836157055",
+            `in`.yourview.yvgpscam.ads.AppAdManager.NATIVE_AD_UNIT_ID
+        )
+        assertEquals(
+            "ca-app-pub-3553150965996503/2631097683",
+            `in`.yourview.yvgpscam.ads.AppAdManager.APP_OPEN_AD_UNIT_ID
+        )
 
         val manager = `in`.yourview.yvgpscam.ads.AppAdManager
         val t0 = 10_000L
         manager.resetStateForTests(startTimeMs = t0)
 
-        // Within 60s cold-start grace: never show even with multiple transitions
+        // Within 20s cold-start grace: never show even with multiple transitions
+        assertFalse(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 5_000L))
         assertFalse(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 15_000L))
-        assertFalse(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 30_000L))
+
+        // After 20s cold-start grace with >= 2 completed transitions: eligible
+        assertTrue(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 25_000L))
+        manager.markFullscreenShown(nowMs = t0 + 25_000L)
+
+        // During 60s cooldown: suppressed regardless of transition count
         assertFalse(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 45_000L))
+        assertFalse(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 75_000L))
 
-        // After cold-start grace with >= 3 completed transitions: eligible once
-        assertTrue(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 65_000L))
-        manager.markFullscreenShown(nowMs = t0 + 65_000L)
+        // After 60s cooldown completes AND >= 2 transitions reached: eligible again
+        assertTrue(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 90_000L))
 
-        // During 4-minute cooldown: suppressed regardless of transition count
-        assertFalse(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 120_000L))
-        assertFalse(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 180_000L))
-        assertFalse(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 290_000L))
-
-        // After 4-minute cooldown completes AND transitions threshold reached: eligible again
-        assertTrue(manager.evaluateLowFrequencyTrigger(nowMs = t0 + 310_000L))
+        // App Open pacing: requires >= 4s backgrounded (unless bypassed) and 60s cooldown
+        assertFalse(manager.evaluateAppOpenTrigger(nowMs = t0 + 100_000L))
+        manager.onAppBackgrounded(nowMs = t0 + 100_000L)
+        assertFalse(manager.evaluateAppOpenTrigger(nowMs = t0 + 102_000L))
+        assertTrue(manager.evaluateAppOpenTrigger(nowMs = t0 + 105_000L))
+        manager.markAppOpenShown(nowMs = t0 + 105_000L)
+        assertFalse(manager.evaluateAppOpenTrigger(nowMs = t0 + 130_000L, bypassBackgroundDuration = true))
+        assertTrue(manager.evaluateAppOpenTrigger(nowMs = t0 + 170_000L, bypassBackgroundDuration = true))
         manager.resetStateForTests()
     }
 

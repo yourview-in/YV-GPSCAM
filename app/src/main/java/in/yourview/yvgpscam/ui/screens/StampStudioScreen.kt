@@ -80,6 +80,7 @@ import `in`.yourview.yvgpscam.data.model.StampPosition
 import `in`.yourview.yvgpscam.data.model.StampSize
 import `in`.yourview.yvgpscam.data.model.StampTemplate
 import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
+import `in`.yourview.yvgpscam.ui.components.NativeAdCard
 import `in`.yourview.yvgpscam.ui.components.StampPreviewCard
 import `in`.yourview.yvgpscam.ui.components.YvGpsCamLogoBadge
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
@@ -895,6 +896,10 @@ fun StampStudioScreen(
                         }
                     }
                 }
+            }
+
+            item(key = "stamp_studio_native_ad") {
+                NativeAdCard(placementId = "stamp_studio_footer")
             }
 
             item { Spacer(Modifier.height(18.dp)) }

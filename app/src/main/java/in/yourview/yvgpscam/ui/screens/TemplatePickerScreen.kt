@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -59,6 +59,7 @@ import `in`.yourview.yvgpscam.data.model.GpsTelemetry
 import `in`.yourview.yvgpscam.data.model.StampLayoutTemplate
 import `in`.yourview.yvgpscam.data.model.StampTemplate
 import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
+import `in`.yourview.yvgpscam.ui.components.NativeAdCard
 import `in`.yourview.yvgpscam.ui.components.StampPreviewCard
 import `in`.yourview.yvgpscam.ui.theme.ShutterGold
 import `in`.yourview.yvgpscam.ui.viewmodel.CameraViewModel
@@ -169,7 +170,7 @@ fun TemplatePickerScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            items(StampLayoutTemplate.entries, key = { it.name }) { layout ->
+            itemsIndexed(StampLayoutTemplate.entries, key = { _, it -> it.name }) { index, layout ->
                 val isSelected = config.layoutTemplate == layout
                 val previewConfig = remember(config, layout) {
                     config.copy(
@@ -307,6 +308,10 @@ fun TemplatePickerScreen(
                                 }
                             }
                         }
+                    }
+                    if (index == 2 || index == 7) {
+                        Spacer(Modifier.height(6.dp))
+                        NativeAdCard(placementId = "template_picker_$index")
                     }
                 }
             }

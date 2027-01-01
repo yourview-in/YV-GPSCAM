@@ -69,6 +69,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import `in`.yourview.yvgpscam.data.model.GpsTelemetry
 import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
+import `in`.yourview.yvgpscam.ui.components.NativeAdCard
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
 import `in`.yourview.yvgpscam.ui.theme.ShutterGold
 import `in`.yourview.yvgpscam.ui.theme.TelemetryEmerald
@@ -490,6 +491,10 @@ fun PdfReportScreen(
                         }
                     }
                 }
+            }
+
+            item(key = "pdf_report_native_ad") {
+                NativeAdCard(placementId = "pdf_report_list")
             }
         }
 

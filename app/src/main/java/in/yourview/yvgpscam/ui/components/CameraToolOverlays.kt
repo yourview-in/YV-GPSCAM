@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,17 +64,22 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -546,6 +552,7 @@ private fun QuickToolTile(
     )
     val podColor by animateColorAsState(
         targetValue = if (active) activeColor else Color.White.copy(alpha = 0.09f),
+        animationSpec = tween(140),
         label = "quickTileBg"
     )
 
@@ -553,7 +560,10 @@ private fun QuickToolTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(14.dp))
             .clickable(
                 interactionSource = interactionSource,
@@ -604,37 +614,74 @@ fun DigitalHorizonLevelOverlay(
     rollDeg: Float,
     modifier: Modifier = Modifier
 ) {
-    val isLevel = abs(rollDeg) <= 1.5f
-    val lineColor = if (isLevel) FocusReticleGreen else ShutterGold
+    val haptics = LocalHapticFeedback.current
+    val smoothRoll by animateFloatAsState(
+        targetValue = rollDeg.coerceIn(-45f, 45f),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f),
+        label = "horizonSmoothRoll"
+    )
+    val smoothPitch by animateFloatAsState(
+        targetValue = pitchDeg.coerceIn(-90f, 90f),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f),
+        label = "horizonSmoothPitch"
+    )
+    val isLevel = abs(rollDeg) <= 1.2f
+    var wasLevel by remember { mutableStateOf(false) }
+    LaunchedEffect(rollDeg) {
+        if (!wasLevel && abs(rollDeg) <= 1.2f) {
+            wasLevel = true
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        } else if (wasLevel && abs(rollDeg) > 2.5f) {
+            wasLevel = false
+        }
+    }
+    val lineColor by animateColorAsState(
+        targetValue = if (isLevel) FocusReticleGreen else ShutterGold,
+        animationSpec = tween(160),
+        label = "horizonColor"
+    )
 
     Column(
         modifier = modifier.testTag("camera_digital_horizon_level"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Canvas(modifier = Modifier.size(width = 160.dp, height = 38.dp)) {
+        Canvas(modifier = Modifier.size(width = 168.dp, height = 42.dp)) {
             val cx = size.width / 2f
             val cy = size.height / 2f
-            val rad = Math.toRadians(rollDeg.coerceIn(-45f, 45f).toDouble())
-            val halfSpan = 46.dp.toPx()
+            val rad = Math.toRadians(smoothRoll.toDouble())
+            val halfSpan = 48.dp.toPx()
             val dx = (cos(rad) * halfSpan).toFloat()
             val dy = (sin(rad) * halfSpan).toFloat()
 
+            // Fixed outer reference horizon ticks
             drawLine(
                 color = Color.White.copy(alpha = 0.55f),
-                start = Offset(cx - halfSpan - 14.dp.toPx(), cy),
-                end = Offset(cx - halfSpan - 4.dp.toPx(), cy),
+                start = Offset(cx - halfSpan - 16.dp.toPx(), cy),
+                end = Offset(cx - halfSpan - 5.dp.toPx(), cy),
                 strokeWidth = 2.dp.toPx(),
                 cap = StrokeCap.Round
             )
             drawLine(
                 color = Color.White.copy(alpha = 0.55f),
-                start = Offset(cx + halfSpan + 4.dp.toPx(), cy),
-                end = Offset(cx + halfSpan + 14.dp.toPx(), cy),
+                start = Offset(cx + halfSpan + 5.dp.toPx(), cy),
+                end = Offset(cx + halfSpan + 16.dp.toPx(), cy),
                 strokeWidth = 2.dp.toPx(),
                 cap = StrokeCap.Round
             )
 
+            // Soft glow halo when locked dead-level
+            if (isLevel) {
+                drawLine(
+                    color = FocusReticleGreen.copy(alpha = 0.30f),
+                    start = Offset(cx - dx, cy - dy),
+                    end = Offset(cx + dx, cy + dy),
+                    strokeWidth = 7.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // Live smoothed tilt line
             drawLine(
                 color = lineColor,
                 start = Offset(cx - dx, cy - dy),
@@ -644,21 +691,30 @@ fun DigitalHorizonLevelOverlay(
             )
             drawCircle(
                 color = lineColor,
-                radius = 3.5.dp.toPx(),
+                radius = 3.6.dp.toPx(),
                 center = Offset(cx, cy)
             )
         }
         Surface(
-            color = Color.Black.copy(alpha = 0.55f),
-            shape = RoundedCornerShape(8.dp)
+            color = if (isLevel) Color(0xCC0A2E23) else Color.Black.copy(alpha = 0.55f),
+            shape = RoundedCornerShape(8.dp),
+            modifier = if (isLevel) {
+                Modifier.border(0.8.dp, FocusReticleGreen.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+            } else {
+                Modifier
+            }
         ) {
             Text(
-                text = "LVL ${rollDeg.roundToInt()}° · P ${pitchDeg.roundToInt()}°",
+                text = if (isLevel) {
+                    "LEVEL 0° · P ${smoothPitch.roundToInt()}°"
+                } else {
+                    "LVL ${smoothRoll.roundToInt()}° · P ${smoothPitch.roundToInt()}°"
+                },
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 color = lineColor,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
             )
         }
     }

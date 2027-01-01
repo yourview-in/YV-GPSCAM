@@ -58,6 +58,8 @@ object AdSlotConfig {
     const val ADMOB_APP_ID = AppAdManager.ADMOB_APP_ID
     const val BANNER_AD_UNIT_ID = AppAdManager.BANNER_AD_UNIT_ID
     const val INTERSTITIAL_AD_UNIT_ID = AppAdManager.INTERSTITIAL_AD_UNIT_ID
+    const val NATIVE_AD_UNIT_ID = AppAdManager.NATIVE_AD_UNIT_ID
+    const val APP_OPEN_AD_UNIT_ID = AppAdManager.APP_OPEN_AD_UNIT_ID
 }
 
 /**

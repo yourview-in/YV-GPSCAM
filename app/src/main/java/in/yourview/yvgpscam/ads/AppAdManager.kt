@@ -18,6 +18,7 @@ import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.FullScreenContentCallback
 import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
+import com.google.android.gms.ads.appopen.AppOpenAd
 import com.google.android.gms.ads.interstitial.InterstitialAd
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
 import kotlinx.coroutines.CoroutineScope
@@ -49,10 +50,17 @@ data class AdSessionStats(
     val interstitialLoads: Int = 0,
     val interstitialImpressions: Int = 0,
     val interstitialFailures: Int = 0,
-    val lastBannerError: String? = null
+    val nativeLoads: Int = 0,
+    val nativeImpressions: Int = 0,
+    val nativeFailures: Int = 0,
+    val appOpenLoads: Int = 0,
+    val appOpenImpressions: Int = 0,
+    val appOpenFailures: Int = 0,
+    val lastBannerError: String? = null,
+    val lastNativeError: String? = null
 ) {
     val totalImpressions: Int
-        get() = bannerImpressions + interstitialImpressions
+        get() = bannerImpressions + interstitialImpressions + nativeImpressions + appOpenImpressions
 }
 
 /**
@@ -79,12 +87,20 @@ object AppAdManager {
     const val ADMOB_APP_ID = "ca-app-pub-3553150965996503~9893820703"
     const val BANNER_AD_UNIT_ID = "ca-app-pub-3553150965996503/6417610129"
     const val INTERSTITIAL_AD_UNIT_ID = "ca-app-pub-3553150965996503/4912956760"
+    const val NATIVE_AD_UNIT_ID = "ca-app-pub-3553150965996503/7836157055"
+    const val APP_OPEN_AD_UNIT_ID = "ca-app-pub-3553150965996503/2631097683"
     const val SKIPPABLE_FULLSCREEN_AD_UNIT_ID = INTERSTITIAL_AD_UNIT_ID
 
-    // Reduced-frequency app-side pacing constants (Google Play Better Ads compliance)
-    const val COLD_START_GRACE_MS = 60_000L
-    const val MIN_FULLSCREEN_AD_INTERVAL_MS = 240_000L // 4 minutes minimum between interstitials
-    const val MIN_TRANSITIONS_BEFORE_AD = 3
+    // Increased app-side pacing constants (still guarded against interrupting capture)
+    const val COLD_START_GRACE_MS = 20_000L
+    const val MIN_FULLSCREEN_AD_INTERVAL_MS = 60_000L // 60 seconds minimum between interstitials
+    const val MIN_TRANSITIONS_BEFORE_AD = 2
+
+    // App Open ad pacing constants
+    const val APP_OPEN_COOLDOWN_MS = 60_000L
+    const val APP_OPEN_MIN_BACKGROUND_MS = 4_000L
+    private const val APP_OPEN_EXPIRY_MS = 4L * 60L * 60L * 1000L
+    private const val MAX_APP_OPEN_AUTO_RETRIES = 4
 
     private const val WIDTH_REBUILD_THRESHOLD_DP = 8
     private const val MAX_INTERSTITIAL_AUTO_RETRIES = 6
@@ -101,6 +117,8 @@ object AppAdManager {
     private var appStartElapsedMs: Long = 0L
     private var lastFullscreenShownMs: Long = 0L
     private var transitionCountSinceLastAd: Int = 0
+    private var lastAppOpenShownMs: Long = 0L
+    private var lastBackgroundedElapsedMs: Long = 0L
 
     // Interstitial state
     @Volatile private var cachedInterstitial: InterstitialAd? = null
@@ -112,6 +130,13 @@ object AppAdManager {
     @Volatile private var showingFullscreenStartedMs: Long = 0L
     @Volatile private var interstitialRetryAttempts: Int = 0
     private var pendingInterstitialRetry: Runnable? = null
+
+    // App Open state
+    @Volatile private var cachedAppOpenAd: AppOpenAd? = null
+    @Volatile private var cachedAppOpenLoadedAtMs: Long = 0L
+    @Volatile private var isLoadingAppOpen: Boolean = false
+    @Volatile private var appOpenRetryAttempts: Int = 0
+    private var pendingAppOpenRetry: Runnable? = null
 
     // Connectivity state
     @Volatile private var isNetworkAvailable: Boolean = true
@@ -145,6 +170,12 @@ object AppAdManager {
 
     fun activeInterstitialAdUnitId(): String = INTERSTITIAL_AD_UNIT_ID
 
+    fun activeNativeAdUnitId(): String = NATIVE_AD_UNIT_ID
+
+    fun activeAppOpenAdUnitId(): String = APP_OPEN_AD_UNIT_ID
+
+    fun canRequestAds(): Boolean = isNetworkAvailable
+
     fun setHostActivity(activity: Activity) {
         hostActivityRef = WeakReference(activity)
     }
@@ -159,6 +190,18 @@ object AppAdManager {
 
     fun recordBannerFailure(reason: String? = null) {
         _stats.update { it.copy(bannerFailures = it.bannerFailures + 1, lastBannerError = reason) }
+    }
+
+    fun recordNativeLoaded() {
+        _stats.update { it.copy(nativeLoads = it.nativeLoads + 1, lastNativeError = null) }
+    }
+
+    fun recordNativeImpression() {
+        _stats.update { it.copy(nativeImpressions = it.nativeImpressions + 1) }
+    }
+
+    fun recordNativeFailure(reason: String? = null) {
+        _stats.update { it.copy(nativeFailures = it.nativeFailures + 1, lastNativeError = reason) }
     }
 
     fun initialize(context: Context, nowMs: Long = SystemClock.elapsedRealtime()) {
@@ -183,6 +226,7 @@ object AppAdManager {
                     mainHandler.post {
                         if (isNetworkAvailable) {
                             preloadFullscreenAd(appContext)
+                            preloadAppOpenAd(appContext)
                             warmSharedBannerIfPossible()
                         }
                     }
@@ -199,6 +243,7 @@ object AppAdManager {
                     mainHandler.post {
                         if (isNetworkAvailable) {
                             preloadFullscreenAd(appContext)
+                            preloadAppOpenAd(appContext)
                             warmSharedBannerIfPossible()
                         }
                     }
@@ -221,6 +266,8 @@ object AppAdManager {
         mainHandler.post {
             interstitialRetryAttempts = 0
             cancelPendingInterstitialRetry()
+            appOpenRetryAttempts = 0
+            cancelPendingAppOpenRetry()
             bannerRetryAttempts = 0
             cancelPendingBannerRetry()
 
@@ -231,6 +278,10 @@ object AppAdManager {
 
             if (cachedInterstitial == null && !isLoadingFullscreen) {
                 preloadFullscreenAd(appContext)
+            }
+
+            if (cachedAppOpenAd == null && !isLoadingAppOpen) {
+                preloadAppOpenAd(appContext)
             }
 
             val existing = sharedBannerView
@@ -248,6 +299,7 @@ object AppAdManager {
         mainHandler.post {
             cancelPendingBannerRetry()
             cancelPendingInterstitialRetry()
+            cancelPendingAppOpenRetry()
             if (!sharedBannerLoaded) {
                 _bannerState.value = BannerLoadState.OFFLINE
             }
@@ -601,6 +653,11 @@ object AppAdManager {
         pendingInterstitialRetry = null
     }
 
+    private fun cancelPendingAppOpenRetry() {
+        pendingAppOpenRetry?.let { mainHandler.removeCallbacks(it) }
+        pendingAppOpenRetry = null
+    }
+
     private fun destroySharedBannerLocked() {
         cancelPendingBannerRetry()
         val old = sharedBannerView
@@ -627,18 +684,25 @@ object AppAdManager {
         appStartElapsedMs = startTimeMs
         lastFullscreenShownMs = 0L
         transitionCountSinceLastAd = 0
+        lastAppOpenShownMs = 0L
+        lastBackgroundedElapsedMs = 0L
         cachedInterstitial = null
         cachedInterstitialUnitId = null
         cachedInterstitialLoadedAtMs = 0L
+        cachedAppOpenAd = null
+        cachedAppOpenLoadedAtMs = 0L
         isLoadingFullscreen = false
+        isLoadingAppOpen = false
         loadingFullscreenStartedMs = 0L
         isShowingFullscreen = false
         showingFullscreenStartedMs = 0L
         interstitialRetryAttempts = 0
+        appOpenRetryAttempts = 0
         bannerRetryAttempts = 0
         isNetworkAvailable = true
         cancelPendingBannerRetry()
         cancelPendingInterstitialRetry()
+        cancelPendingAppOpenRetry()
         hostActivityRef = null
         destroySharedBannerLocked()
     }
@@ -886,5 +950,200 @@ object AppAdManager {
         cancelPendingInterstitialRetry()
         preloadFullscreenAd(appContext)
         return false
+    }
+
+    fun onAppBackgrounded(nowMs: Long = SystemClock.elapsedRealtime()) {
+        if (!isShowingFullscreen) {
+            lastBackgroundedElapsedMs = nowMs
+        }
+    }
+
+    internal fun evaluateAppOpenTrigger(
+        nowMs: Long = SystemClock.elapsedRealtime(),
+        bypassBackgroundDuration: Boolean = false
+    ): Boolean {
+        if (isShowingFullscreen) return false
+        if (lastAppOpenShownMs > 0L && (nowMs - lastAppOpenShownMs) < APP_OPEN_COOLDOWN_MS) {
+            return false
+        }
+        if (!bypassBackgroundDuration) {
+            if (lastBackgroundedElapsedMs <= 0L) return false
+            if ((nowMs - lastBackgroundedElapsedMs) < APP_OPEN_MIN_BACKGROUND_MS) return false
+        }
+        return true
+    }
+
+    internal fun markAppOpenShown(nowMs: Long = SystemClock.elapsedRealtime()) {
+        lastAppOpenShownMs = nowMs
+        lastFullscreenShownMs = nowMs
+        lastBackgroundedElapsedMs = 0L
+    }
+
+    private fun isCachedAppOpenFresh(nowMs: Long = SystemClock.elapsedRealtime()): Boolean {
+        cachedAppOpenAd ?: return false
+        if (cachedAppOpenLoadedAtMs <= 0L) return true
+        val ageMs = nowMs - cachedAppOpenLoadedAtMs
+        return ageMs in 0L until APP_OPEN_EXPIRY_MS
+    }
+
+    fun preloadAppOpenAd(context: Context, onReady: ((Boolean) -> Unit)? = null) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            val appContext = context.applicationContext
+            mainHandler.post { preloadAppOpenAd(appContext, onReady) }
+            return
+        }
+        val nowMs = SystemClock.elapsedRealtime()
+        if (isCachedAppOpenFresh(nowMs)) {
+            onReady?.invoke(true)
+            return
+        }
+        if (cachedAppOpenAd != null) {
+            cachedAppOpenAd = null
+            cachedAppOpenLoadedAtMs = 0L
+        }
+        if (isLoadingAppOpen || !isNetworkAvailable) {
+            onReady?.invoke(false)
+            return
+        }
+        isLoadingAppOpen = true
+        val appContext = context.applicationContext
+        val unitId = activeAppOpenAdUnitId()
+
+        val started = runCatching {
+            AppOpenAd.load(
+                appContext,
+                unitId,
+                AdRequest.Builder().build(),
+                object : AppOpenAd.AppOpenAdLoadCallback() {
+                    override fun onAdLoaded(ad: AppOpenAd) {
+                        isLoadingAppOpen = false
+                        appOpenRetryAttempts = 0
+                        cancelPendingAppOpenRetry()
+                        cachedAppOpenAd = ad
+                        cachedAppOpenLoadedAtMs = SystemClock.elapsedRealtime()
+                        _stats.update { it.copy(appOpenLoads = it.appOpenLoads + 1) }
+                        Log.d(TAG, "App Open ad loaded ($unitId)")
+                        onReady?.invoke(true)
+                    }
+
+                    override fun onAdFailedToLoad(error: LoadAdError) {
+                        isLoadingAppOpen = false
+                        cachedAppOpenAd = null
+                        cachedAppOpenLoadedAtMs = 0L
+                        _stats.update { it.copy(appOpenFailures = it.appOpenFailures + 1) }
+                        Log.w(TAG, "App Open ($unitId) failed code=${error.code}: ${error.message}")
+                        scheduleAppOpenRetryIfEligible(appContext, error.code)
+                        onReady?.invoke(false)
+                    }
+                }
+            )
+        }.onFailure { err ->
+            Log.e(TAG, "AppOpenAd.load threw for $unitId", err)
+        }.isSuccess
+
+        if (!started) {
+            isLoadingAppOpen = false
+            onReady?.invoke(false)
+        }
+    }
+
+    private fun scheduleAppOpenRetryIfEligible(appContext: Context, errorCode: Int) {
+        if (!isNetworkAvailable || appOpenRetryAttempts >= MAX_APP_OPEN_AUTO_RETRIES) return
+        val retryable = errorCode == AdRequest.ERROR_CODE_NETWORK_ERROR ||
+            errorCode == AdRequest.ERROR_CODE_INTERNAL_ERROR ||
+            errorCode == AdRequest.ERROR_CODE_NO_FILL ||
+            errorCode == AdRequest.ERROR_CODE_INVALID_REQUEST
+        if (!retryable) return
+        val schedule = longArrayOf(20_000L, 45_000L, 90_000L, 120_000L)
+        val delayMs = schedule[appOpenRetryAttempts.coerceIn(0, schedule.lastIndex)]
+        appOpenRetryAttempts += 1
+        cancelPendingAppOpenRetry()
+        val runnable = Runnable {
+            if (isNetworkAvailable && cachedAppOpenAd == null && !isLoadingAppOpen) {
+                preloadAppOpenAd(appContext)
+            }
+        }
+        pendingAppOpenRetry = runnable
+        mainHandler.postDelayed(runnable, delayMs)
+    }
+
+    fun maybeShowAppOpenAd(
+        activity: Activity?,
+        bypassBackgroundDuration: Boolean = false,
+        nowMs: Long = SystemClock.elapsedRealtime()
+    ): Boolean {
+        if (activity == null || activity.isFinishing || activity.isDestroyed) {
+            return false
+        }
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            val weakAct = WeakReference(activity)
+            mainHandler.post {
+                weakAct.get()?.let { maybeShowAppOpenAd(it, bypassBackgroundDuration, nowMs) }
+            }
+            return false
+        }
+        setHostActivity(activity)
+        val appContext = activity.applicationContext
+        initialize(appContext, nowMs)
+
+        if (!evaluateAppOpenTrigger(nowMs = nowMs, bypassBackgroundDuration = bypassBackgroundDuration)) {
+            if (cachedAppOpenAd == null && !isLoadingAppOpen && isNetworkAvailable) {
+                preloadAppOpenAd(appContext)
+            }
+            return false
+        }
+
+        val ad = cachedAppOpenAd
+        if (ad == null || !isCachedAppOpenFresh(nowMs)) {
+            preloadAppOpenAd(appContext)
+            return false
+        }
+
+        val previousShownMs = lastAppOpenShownMs
+        cachedAppOpenAd = null
+        cachedAppOpenLoadedAtMs = 0L
+        isShowingFullscreen = true
+        showingFullscreenStartedMs = nowMs
+        markAppOpenShown(nowMs)
+
+        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdShowedFullScreenContent() {
+                isShowingFullscreen = true
+                showingFullscreenStartedMs = SystemClock.elapsedRealtime()
+                Log.d(TAG, "App Open ad shown")
+            }
+
+            override fun onAdImpression() {
+                _stats.update { it.copy(appOpenImpressions = it.appOpenImpressions + 1) }
+            }
+
+            override fun onAdDismissedFullScreenContent() {
+                isShowingFullscreen = false
+                showingFullscreenStartedMs = 0L
+                appOpenRetryAttempts = 0
+                preloadAppOpenAd(appContext)
+            }
+
+            override fun onAdFailedToShowFullScreenContent(adError: AdError) {
+                isShowingFullscreen = false
+                showingFullscreenStartedMs = 0L
+                lastAppOpenShownMs = previousShownMs
+                _stats.update { it.copy(appOpenFailures = it.appOpenFailures + 1) }
+                Log.w(TAG, "App Open show failed code=${adError.code}: ${adError.message}")
+                preloadAppOpenAd(appContext)
+            }
+        }
+
+        val shown = runCatching { ad.show(activity) }.onFailure { err ->
+            Log.e(TAG, "AppOpenAd.show threw", err)
+        }.isSuccess
+        if (!shown) {
+            isShowingFullscreen = false
+            showingFullscreenStartedMs = 0L
+            lastAppOpenShownMs = previousShownMs
+            _stats.update { it.copy(appOpenFailures = it.appOpenFailures + 1) }
+            preloadAppOpenAd(appContext)
+        }
+        return shown
     }
 }

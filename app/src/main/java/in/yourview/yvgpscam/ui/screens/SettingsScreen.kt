@@ -124,6 +124,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
 import `in`.yourview.yvgpscam.ui.components.HelpAndSupportDialog
 import `in`.yourview.yvgpscam.ui.components.ModernGlassCircleButton
+import `in`.yourview.yvgpscam.ui.components.NativeAdCard
 import `in`.yourview.yvgpscam.ui.components.PrivacyPolicyDialog
 import `in`.yourview.yvgpscam.ui.components.TermsOfServiceDialog
 import `in`.yourview.yvgpscam.ui.components.findActivity
@@ -714,6 +715,10 @@ fun SettingsScreen(
                         testTag = "settings_about_row"
                     )
                 }
+            }
+
+            item(key = "settings_native_ad") {
+                NativeAdCard(placementId = "settings_footer")
             }
         }
 

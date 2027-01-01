@@ -88,6 +88,7 @@ import `in`.yourview.yvgpscam.data.cloud.GoogleDriveBackupRepository
 import `in`.yourview.yvgpscam.data.local.PhotoRepository
 import `in`.yourview.yvgpscam.data.model.CapturedPhotoEntity
 import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
+import `in`.yourview.yvgpscam.ui.components.NativeAdCard
 import `in`.yourview.yvgpscam.ui.components.findActivity
 import `in`.yourview.yvgpscam.ui.theme.AlertCoral
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
@@ -293,6 +294,8 @@ private fun GoogleDriveSignInGate(
                     }
                     }
                 }
+                Spacer(Modifier.height(14.dp))
+                NativeAdCard(placementId = "cloud_sync_signed_out")
             }
         }
 
@@ -823,6 +826,10 @@ private fun GoogleDriveBackupDashboard(
                         }
                     }
                 }
+            }
+
+            item(key = "cloud_sync_native_ad") {
+                NativeAdCard(placementId = "cloud_sync_dashboard")
             }
 
             item { Spacer(Modifier.height(16.dp)) }

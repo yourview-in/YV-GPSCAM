@@ -112,6 +112,7 @@ import `in`.yourview.yvgpscam.data.model.GpsTelemetry
 import `in`.yourview.yvgpscam.data.model.MapStyle
 import `in`.yourview.yvgpscam.map.PhotoDetailGoogleMap
 import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
+import `in`.yourview.yvgpscam.ui.components.NativeAdCard
 import `in`.yourview.yvgpscam.ui.components.ModernFloatingCapsule
 import `in`.yourview.yvgpscam.ui.components.ModernGlassCircleButton
 import `in`.yourview.yvgpscam.ui.components.SystemBarsImmersiveEffect
@@ -1130,6 +1131,8 @@ fun PhotoDetailScreen(
                         ExifRow("Dimensions", "${currentPhoto.width} × ${currentPhoto.height} px")
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                NativeAdCard(placementId = "photo_detail_telemetry")
             }
         }
 

@@ -62,6 +62,7 @@ import `in`.yourview.yvgpscam.data.model.GpsSignalState
 import `in`.yourview.yvgpscam.data.model.GpsTelemetry
 import `in`.yourview.yvgpscam.data.model.StampConfig
 import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
+import `in`.yourview.yvgpscam.ui.components.NativeAdCard
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
 import `in`.yourview.yvgpscam.ui.theme.ShutterGold
 import `in`.yourview.yvgpscam.ui.viewmodel.CameraViewModel
@@ -504,6 +505,10 @@ fun FileNameScreen(
                 ) {
                     Text("Done", fontWeight = FontWeight.Bold)
                 }
+            }
+
+            item(key = "file_name_native_ad") {
+                NativeAdCard(placementId = "file_name_footer")
             }
         }
 

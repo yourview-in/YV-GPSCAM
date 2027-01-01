@@ -62,6 +62,7 @@ import `in`.yourview.yvgpscam.data.model.GpsTelemetry
 import `in`.yourview.yvgpscam.data.model.OfflineRegionEntity
 import `in`.yourview.yvgpscam.map.RegionPickerGoogleMap
 import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
+import `in`.yourview.yvgpscam.ui.components.NativeAdCard
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
 import `in`.yourview.yvgpscam.ui.theme.SignalAmber
 import `in`.yourview.yvgpscam.ui.viewmodel.CameraViewModel
@@ -455,6 +456,10 @@ fun OfflineMapsScreen(
                         onDelete = { offlineViewModel.deleteRegion(region) }
                     )
                 }
+            }
+
+            item(key = "offline_maps_native_ad") {
+                NativeAdCard(placementId = "offline_maps_list")
             }
 
             item { Spacer(Modifier.height(16.dp)) }

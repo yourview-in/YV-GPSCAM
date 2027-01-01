@@ -42,8 +42,10 @@ import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -512,7 +514,6 @@ fun CameraScreen(
     val hudState by viewModel.hudState.collectAsStateWithLifecycle()
     val miniMapBitmap by viewModel.miniMapBitmap.collectAsStateWithLifecycle()
     val latestPhoto by viewModel.latestPhoto.collectAsStateWithLifecycle()
-    val horizonTilt by viewModel.horizonTiltDegrees.collectAsStateWithLifecycle()
     val offlineSyncState by viewModel.offlineSyncUiState.collectAsStateWithLifecycle()
 
     var hasCameraPermission by remember {
@@ -708,7 +709,7 @@ fun CameraScreen(
 
     LaunchedEffect(shutterFlash) {
         if (shutterFlash) {
-            delay(130)
+            delay(90)
             shutterFlash = false
         }
     }
@@ -1910,9 +1911,8 @@ fun CameraScreen(
                 }
 
                 if (stampConfig.showDigitalLevel) {
-                    DigitalHorizonLevelOverlay(
-                        pitchDeg = horizonTilt.first,
-                        rollDeg = horizonTilt.second,
+                    ScopedDigitalHorizonLevel(
+                        viewModel = viewModel,
                         modifier = Modifier.align(Alignment.Center)
                     )
                 } else {
@@ -1952,14 +1952,14 @@ fun CameraScreen(
                 // Shutter Flash
                 AnimatedVisibility(
                     visible = shutterFlash,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
+                    enter = fadeIn(animationSpec = tween(45)),
+                    exit = fadeOut(animationSpec = tween(110)),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.White.copy(alpha = 0.55f))
+                            .background(Color.White.copy(alpha = 0.52f))
                     )
                 }
 
@@ -3212,11 +3212,16 @@ private fun TapFocusReticleOverlay(
         )
     }
 
-    val reticleColor = when (reticle.isFocused) {
+    val targetColor = when (reticle.isFocused) {
         true -> FocusReticleGreen
         false -> Color.White
         null -> ShutterGold
     }
+    val reticleColor by animateColorAsState(
+        targetValue = targetColor,
+        animationSpec = tween(160),
+        label = "focusReticleColor"
+    )
     val statusLabel = when (reticle.isFocused) {
         true -> "AF LOCK"
         false -> "METERED"
@@ -3248,6 +3253,13 @@ private fun TapFocusReticleOverlay(
                 val (dirX, dirY) = dirs
                 drawLine(reticleColor, corner, Offset(corner.x + dirX.x * bracketLen, corner.y), strokeWidth = strokePx, cap = StrokeCap.Square)
                 drawLine(reticleColor, corner, Offset(corner.x, corner.y + dirY.y * bracketLen), strokeWidth = strokePx, cap = StrokeCap.Square)
+            }
+            if (reticle.isFocused == true) {
+                drawCircle(
+                    color = reticleColor.copy(alpha = 0.85f),
+                    radius = 3.2.dp.toPx(),
+                    center = Offset(cx, cy)
+                )
             }
         }
 
@@ -3609,11 +3621,20 @@ internal fun ProShutterButton(
         else -> "Capture photo, press and hold to record video"
     }
 
+    val shutterCorner by animateDpAsState(
+        targetValue = if (isRecordingVideo || isAutoCapturing) 16.dp else innerSize / 2f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "shutterCornerMorph"
+    )
+
     Box(
         modifier = Modifier
             .padding(horizontal = 2.dp)
             .size(outerSize)
-            .scale(shutterScale),
+            .graphicsLayer {
+                scaleX = shutterScale
+                scaleY = shutterScale
+            },
         contentAlignment = Alignment.Center
     ) {
         if (isAutoCapturing && autoCaptureProgress > 0f) {
@@ -3635,13 +3656,7 @@ internal fun ProShutterButton(
                 .background(Color.White.copy(alpha = 0.08f))
                 .border(3.dp, outerBrush, CircleShape)
                 .padding(5.dp)
-                .clip(
-                    if (isRecordingVideo || isAutoCapturing) {
-                        RoundedCornerShape(16.dp)
-                    } else {
-                        CircleShape
-                    }
-                )
+                .clip(RoundedCornerShape(shutterCorner))
                 .background(innerBrush)
                 .semantics(mergeDescendants = true) {
                     contentDescription = semanticsDesc
@@ -3776,4 +3791,18 @@ internal fun ProShutterButton(
         }
     }
 }
+
+@Composable
+private fun ScopedDigitalHorizonLevel(
+    viewModel: CameraViewModel,
+    modifier: Modifier = Modifier
+) {
+    val horizonTilt by viewModel.horizonTiltDegrees.collectAsStateWithLifecycle()
+    DigitalHorizonLevelOverlay(
+        pitchDeg = horizonTilt.first,
+        rollDeg = horizonTilt.second,
+        modifier = modifier
+    )
+}
+
 

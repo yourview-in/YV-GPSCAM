@@ -5,6 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,9 +34,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,6 +98,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -113,6 +119,7 @@ import `in`.yourview.yvgpscam.map.GalleryMultiPhotoGoogleMap
 import `in`.yourview.yvgpscam.ui.components.AdBannerSlot
 import `in`.yourview.yvgpscam.ui.components.ModernFloatingCapsule
 import `in`.yourview.yvgpscam.ui.components.ModernGlassCircleButton
+import `in`.yourview.yvgpscam.ui.components.NativeAdCard
 import `in`.yourview.yvgpscam.ui.theme.JetBrainsMonoFontFamily
 import `in`.yourview.yvgpscam.ui.theme.ShutterGold
 import `in`.yourview.yvgpscam.ui.theme.TelemetryEmerald
@@ -609,12 +616,13 @@ fun GalleryScreen(
                 Spacer(Modifier.height(4.dp))
 
                 if (photos.isEmpty()) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
                             .padding(24.dp),
-                        contentAlignment = Alignment.Center
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
@@ -681,6 +689,8 @@ fun GalleryScreen(
                                 }
                             }
                         }
+                        Spacer(Modifier.height(14.dp))
+                        NativeAdCard(placementId = "gallery_empty")
                     }
                 } else if (viewMode == GalleryViewMode.MAP) {
                     GalleryMultiPhotoGoogleMap(
@@ -697,7 +707,7 @@ fun GalleryScreen(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(photos, key = { it.id }, contentType = { if (it.isVideo) "video_list" else "photo_list" }) { photo ->
+                        itemsIndexed(photos, key = { _, it -> it.id }, contentType = { _, it -> if (it.isVideo) "video_list" else "photo_list" }) { index, photo ->
                             GalleryPhotoListCard(
                                 photo = photo,
                                 isSelectionMode = isSelectionMode,
@@ -712,8 +722,19 @@ fun GalleryScreen(
                                     } else {
                                         handleMediaItemTap(photo)
                                     }
-                                }
+                                },
+                                modifier = Modifier.animateItem()
                             )
+                            val showAdHere = (index == 2) || (index > 2 && (index - 2) % 5 == 0)
+                            if (showAdHere) {
+                                Spacer(Modifier.height(10.dp))
+                                NativeAdCard(placementId = "gallery_list_$index")
+                            }
+                        }
+                        if (photos.size in 1..2) {
+                            item(key = "gallery_list_native_tail", contentType = "native_ad") {
+                                NativeAdCard(placementId = "gallery_list_tail")
+                            }
                         }
                     }
                 } else {
@@ -724,7 +745,7 @@ fun GalleryScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        items(photos, key = { it.id }, contentType = { if (it.isVideo) "video_grid" else "photo_grid" }) { photo ->
+                        itemsIndexed(photos, key = { _, it -> it.id }, contentType = { _, it -> if (it.isVideo) "video_grid" else "photo_grid" }) { index, photo ->
                             GalleryPhotoGridCard(
                                 photo = photo,
                                 isSelectionMode = isSelectionMode,
@@ -736,8 +757,21 @@ fun GalleryScreen(
                                     } else {
                                         handleMediaItemTap(photo)
                                     }
-                                }
+                                },
+                                modifier = Modifier.animateItem()
                             )
+                        }
+                        if (photos.isNotEmpty()) {
+                            item(
+                                key = "gallery_grid_native_ad",
+                                span = { GridItemSpan(maxLineSpan) },
+                                contentType = "native_ad"
+                            ) {
+                                NativeAdCard(
+                                    placementId = "gallery_grid",
+                                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -999,7 +1033,8 @@ private fun GalleryPhotoListCard(
     isSelected: Boolean,
     onShare: () -> Unit,
     onLongClick: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val dateStr = remember(photo.capturedAtMillis) {
@@ -1012,16 +1047,30 @@ private fun GalleryPhotoListCard(
             "No GPS coordinates recorded"
         }
     }
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) ShutterGold else MaterialTheme.colorScheme.outline,
+        animationSpec = tween(150),
+        label = "listCardBorder"
+    )
+    val selectionScale by animateFloatAsState(
+        targetValue = if (isSelectionMode && isChecked) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 460f),
+        label = "listCardScale"
+    )
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = selectionScale
+                scaleY = selectionScale
+            }
             .clip(RoundedCornerShape(16.dp))
             .border(
                 width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) ShutterGold else MaterialTheme.colorScheme.outline,
+                color = borderColor,
                 shape = RoundedCornerShape(16.dp)
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -1155,7 +1204,8 @@ private fun GalleryPhotoGridCard(
     isSelectionMode: Boolean,
     isChecked: Boolean,
     onLongClick: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val req = remember(photo.mediaUri) {
@@ -1165,16 +1215,30 @@ private fun GalleryPhotoGridCard(
             .crossfade(false)
             .build()
     }
+    val selectionScale by animateFloatAsState(
+        targetValue = if (isChecked) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 460f),
+        label = "gridCardScale"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isChecked) ShutterGold else Color.Transparent,
+        animationSpec = tween(140),
+        label = "gridCardBorder"
+    )
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .aspectRatio(1f)
+            .graphicsLayer {
+                scaleX = selectionScale
+                scaleY = selectionScale
+            }
             .clip(RoundedCornerShape(6.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .then(
-                if (isChecked) {
-                    Modifier.border(2.5.dp, ShutterGold, RoundedCornerShape(6.dp))
+                if (borderColor != Color.Transparent) {
+                    Modifier.border(2.5.dp, borderColor, RoundedCornerShape(6.dp))
                 } else {
                     Modifier
                 }

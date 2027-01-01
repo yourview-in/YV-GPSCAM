@@ -34,6 +34,13 @@ class PhotoStampRenderer(private val context: Context) {
 
     private val typefaceCache = ConcurrentHashMap<Int, Typeface>()
     private val boldTypefaceCache = ConcurrentHashMap<Typeface, Typeface>()
+    private val timeOnlyFormat = ThreadLocal.withInitial { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
+    private val dateFullFormat = ThreadLocal.withInitial { SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault()) }
+    private val travelDateFormat = ThreadLocal.withInitial { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    private val scratchMatrix = ThreadLocal.withInitial { android.graphics.Matrix() }
+    private val scratchBitmapPaint = ThreadLocal.withInitial {
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    }
 
     fun stampBitmap(
         source: Bitmap,
@@ -247,8 +254,9 @@ class PhotoStampRenderer(private val context: Context) {
             )
         } else if (config.layoutTemplate == StampLayoutTemplate.DATETIME) {
             if (config.showDateTime) {
-                val timeOnly = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(capturedAtMillis))
-                val dateOnly = SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault()).format(Date(capturedAtMillis))
+                val dateObj = Date(capturedAtMillis)
+                val timeOnly = timeOnlyFormat.get()?.format(dateObj) ?: ""
+                val dateOnly = dateFullFormat.get()?.format(dateObj) ?: ""
                 textLines.add(
                     StampTextLine(
                         text = "$timeOnly  |  $dateOnly",
@@ -318,7 +326,7 @@ class PhotoStampRenderer(private val context: Context) {
                 )
             }
         } else if (config.layoutTemplate == StampLayoutTemplate.POSTCARD_TRAVEL) {
-            val travelDate = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(capturedAtMillis))
+            val travelDate = travelDateFormat.get()?.format(Date(capturedAtMillis)) ?: ""
             textLines.add(
                 StampTextLine(
                     text = "FIELD POSTCARD • $travelDate",
@@ -831,16 +839,16 @@ class PhotoStampRenderer(private val context: Context) {
         val dx = rect.centerX() - (bw * scale) / 2f
         val dy = rect.centerY() - (bh * scale) / 2f
         val shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        val matrix = android.graphics.Matrix().apply {
-            setScale(scale, scale)
-            postTranslate(dx, dy)
-        }
+        val matrix = scratchMatrix.get() ?: android.graphics.Matrix()
+        matrix.reset()
+        matrix.setScale(scale, scale)
+        matrix.postTranslate(dx, dy)
         shader.setLocalMatrix(matrix)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            this.shader = shader
-            this.alpha = alphaInt.coerceIn(0, 255)
-        }
+        val paint = scratchBitmapPaint.get() ?: Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        paint.shader = shader
+        paint.alpha = alphaInt.coerceIn(0, 255)
         canvas.drawRoundRect(rect, radius, radius, paint)
+        paint.shader = null
     }
 
     private fun loadTypeface(font: StampFont): Typeface {

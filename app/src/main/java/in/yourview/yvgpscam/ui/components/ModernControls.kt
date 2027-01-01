@@ -3,6 +3,7 @@ package `in`.yourview.yvgpscam.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -115,6 +116,7 @@ fun ModernGlassCircleButton(
             standaloneGlass -> Color(0x99121822)
             else -> Color.Transparent
         },
+        animationSpec = tween(140),
         label = "glassCircleBg"
     )
     val borderColor by animateColorAsState(
@@ -123,10 +125,12 @@ fun ModernGlassCircleButton(
             standaloneGlass -> Color.White.copy(alpha = 0.18f)
             else -> Color.Transparent
         },
+        animationSpec = tween(140),
         label = "glassCircleBorder"
     )
     val iconTint by animateColorAsState(
         targetValue = if (active) activeColor else inactiveIconTint,
+        animationSpec = tween(140),
         label = "glassCircleIcon"
     )
 
@@ -135,7 +139,10 @@ fun ModernGlassCircleButton(
     Box(
         modifier = rootMod
             .size(effectiveTouchSize)
-            .scale(pressScale)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(CircleShape)
             .clickable(
                 interactionSource = interactionSource,
@@ -243,7 +250,10 @@ fun ModernDeckPodButton(
             .then(
                 if (fixedWidth != null) Modifier.width(fixedWidth) else Modifier.widthIn(min = 44.dp)
             )
-            .scale(pressScale)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -316,10 +326,12 @@ fun ModernMiniTogglePill(
 ) {
     val bg by animateColorAsState(
         targetValue = if (active) activeColor else Color(0xA6121822),
+        animationSpec = tween(140),
         label = "miniPillBg"
     )
     val fg by animateColorAsState(
         targetValue = if (active) Color(0xFF141619) else Color.White,
+        animationSpec = tween(140),
         label = "miniPillFg"
     )
     val border = if (active) activeColor else Color.White.copy(alpha = 0.18f)

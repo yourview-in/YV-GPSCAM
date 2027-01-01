@@ -395,12 +395,26 @@ private fun YvGpsCamApp(
         }
     }
 
+    var showWelcome by rememberSaveable { mutableStateOf(true) }
+    val latestShowWelcome by androidx.compose.runtime.rememberUpdatedState(showWelcome)
+
     DisposableEffect(lifecycleOwner, hostActivity, updateFlowLauncher) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hostActivity?.let { activity ->
-                    container.appUpdateCoordinator.onResumeCheck(activity, updateFlowLauncher)
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    AppAdManager.onAppBackgrounded()
                 }
+                Lifecycle.Event.ON_START -> {
+                    if (!latestShowWelcome) {
+                        AppAdManager.maybeShowAppOpenAd(hostActivity)
+                    }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    hostActivity?.let { activity ->
+                        container.appUpdateCoordinator.onResumeCheck(activity, updateFlowLauncher)
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -442,8 +456,7 @@ private fun YvGpsCamApp(
         currentDestination?.hasRoute<TemplatePickerRoute>() == true
 
     fun navigateTopLevel(route: Any) {
-        val leavingSecondaryTab = currentDestination != null &&
-            !currentDestination.hasRoute<CameraRoute>() &&
+        val isSwitchingTab = currentDestination != null &&
             when (route) {
                 is CameraRoute -> !currentDestination.hasRoute<CameraRoute>()
                 is GalleryRoute -> !currentDestination.hasRoute<GalleryRoute>()
@@ -459,7 +472,7 @@ private fun YvGpsCamApp(
             launchSingleTop = true
             restoreState = true
         }
-        if (leavingSecondaryTab) {
+        if (isSwitchingTab) {
             AppAdManager.recordTransitionAndMaybeShow(hostActivity)
         }
     }
@@ -467,8 +480,6 @@ private fun YvGpsCamApp(
     val localizedContext = remember(localContext, stampConfig.appLanguage) {
         LocaleHelper.applyLocaleToContext(localContext, stampConfig.appLanguage)
     }
-
-    var showWelcome by rememberSaveable { mutableStateOf(true) }
 
     CompositionLocalProvider(
         LocalContext provides localizedContext,
@@ -786,7 +797,10 @@ private fun YvGpsCamApp(
                 exit = fadeOut(animationSpec = tween(320)) + scaleOut(targetScale = 1.04f, animationSpec = tween(320))
             ) {
                 WelcomeScreen(
-                    onFinished = { showWelcome = false }
+                    onFinished = {
+                        showWelcome = false
+                        AppAdManager.maybeShowAppOpenAd(hostActivity, bypassBackgroundDuration = true)
+                    }
                 )
             }
 
